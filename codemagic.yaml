@@ -1,6 +1,6 @@
 workflows:
   build-ios-release-ipa:
-    name: "🚀 Build Dr. Fix App Store IPA (Production 1.1.4+9)"
+    name: "🚀 Build Dr. Fix App Store IPA (Production 1.1.5+10)"
     max_build_duration: 30
     instance_type: mac_mini_m2
     environment:
@@ -18,14 +18,18 @@ workflows:
       - name: Inject Production Environment Credentials
         script: |
           echo "==== Injecting Production Credentials into assets/app_config.env ===="
-          echo "GEMINI_MODEL=gemini-3.6-flash" > assets/app_config.env
-          echo "OPENROUTER_MODEL=openrouter/free" >> assets/app_config.env
-          echo "AI_MODEL_ID=gemini-3.6-flash" >> assets/app_config.env
-          if [ -n "$GEMINI_API_KEY" ]; then
-            echo "GEMINI_API_KEY=$GEMINI_API_KEY" >> assets/app_config.env
+          echo "GROQ_MODEL=${GROQ_MODEL:-openai/gpt-oss-120b}" > assets/app_config.env
+          echo "OPENROUTER_MODEL=${OPENROUTER_MODEL:-openai/gpt-4o-mini}" >> assets/app_config.env
+          echo "GEMINI_MODEL=${GEMINI_MODEL:-gemini-2.5-flash}" >> assets/app_config.env
+          echo "AI_MODEL_ID=${AI_MODEL_ID:-openai/gpt-oss-120b}" >> assets/app_config.env
+          if [ -n "$GROQ_API_KEY" ]; then
+            echo "GROQ_API_KEY=$GROQ_API_KEY" >> assets/app_config.env
           fi
           if [ -n "$OPENROUTER_API_KEY" ]; then
             echo "OPENROUTER_API_KEY=$OPENROUTER_API_KEY" >> assets/app_config.env
+          fi
+          if [ -n "$GEMINI_API_KEY" ]; then
+            echo "GEMINI_API_KEY=$GEMINI_API_KEY" >> assets/app_config.env
           fi
           echo "==== Environment Configuration Injected Successfully ===="
       - name: Set up code signing settings on Xcode project

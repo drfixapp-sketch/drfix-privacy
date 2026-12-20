@@ -1,7 +1,7 @@
 name: dr_fix
 description: A smart AI-powered maintenance assistant application for Jordan & GCC.
 publish_to: 'none'
-version: 1.1.4+9
+version: 1.1.5+10
 
 environment:
   sdk: '>=3.0.0 <4.0.0'
@@ -32,6 +32,7 @@ dependencies:
   http: ^1.6.0
   google_generative_ai: ^0.4.7
   speech_to_text: ^7.0.0
+  share_plus: ^10.1.4
 
 dev_dependencies:
   flutter_test:
@@ -45,6 +46,14 @@ flutter:
   uses-material-design: true
   assets:
     - assets/app_config.env
+    - assets/fonts/Tajawal-Regular.ttf
+    - assets/fonts/Tajawal-Bold.ttf
+  fonts:
+    - family: Tajawal
+      fonts:
+        - asset: assets/fonts/Tajawal-Regular.ttf
+        - asset: assets/fonts/Tajawal-Bold.ttf
+          weight: 700
   # تم تطهير وحذف سطر الأصول الخارجي assets/logo.png التزاماً بشرط الهوية البرمجية الصافية 100%
 
 flutter_launcher_icons:

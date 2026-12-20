@@ -175,10 +175,14 @@ class _ContextualDiagnosticChatSheetState extends State<ContextualDiagnosticChat
   }
 
   Future<String> _queryOpenRouter(String userQuestion) async {
+    final groqKey = dotenv.env['GROQ_API_KEY'] ?? '';
+    final groqModel = (dotenv.env['GROQ_MODEL']?.trim().isNotEmpty == true)
+        ? dotenv.env['GROQ_MODEL']!.trim()
+        : 'llama-3.3-70b-versatile';
     final apiKey = dotenv.env['OPENROUTER_API_KEY'] ?? '';
     final model = (dotenv.env['OPENROUTER_MODEL']?.trim().isNotEmpty == true)
         ? dotenv.env['OPENROUTER_MODEL']!.trim()
-        : 'qwen/qwen3.8-27b:free';
+        : 'openai/gpt-4o-mini';
 
     final deviceName = widget.report.primaryDiagnosis.faultName;
     final explanation = widget.report.primaryDiagnosis.mechanicalExplanation;
@@ -216,6 +220,34 @@ class _ContextualDiagnosticChatSheetState extends State<ContextualDiagnosticChat
       }
     }
 
+    // 1) المحاولة الأولى: Groq السريع بمهلة 8 ثوانٍ
+    if (groqKey.isNotEmpty) {
+      try {
+        final groqDio = Dio();
+        groqDio.options.connectTimeout = const Duration(seconds: 8);
+        groqDio.options.receiveTimeout = const Duration(seconds: 8);
+
+        final groqRes = await groqDio.post(
+          'https://api.groq.com/openai/v1/chat/completions',
+          options: Options(headers: {
+            'Authorization': 'Bearer $groqKey',
+            'Content-Type': 'application/json',
+          }),
+          data: {
+            'model': groqModel,
+            'messages': messages,
+          },
+        );
+        final groqContent = groqRes.data['choices']?[0]?['message']?['content'];
+        if (groqContent != null && groqContent.toString().trim().isNotEmpty) {
+          return groqContent.toString().trim();
+        }
+      } catch (e) {
+        debugPrint('⚠️ [ContextualChat] Groq failed/timed out ($e). Falling back to OpenRouter...');
+      }
+    }
+
+    // 2) الخطة البديلة: OpenRouter
     final dio = Dio();
     dio.options.connectTimeout = const Duration(seconds: 40);
     dio.options.receiveTimeout = const Duration(seconds: 40);

@@ -8,7 +8,7 @@ import 'package:google_generative_ai/google_generative_ai.dart';
 import 'package:dr_fix/data/models/diagnosis_contract_model.dart';
 
 /// خدمة الاتصال بالشبكة لربط ومعالجة عمليات الذكاء الاصطناعي
-enum AiProvider { openrouter, gemini }
+enum AiProvider { groq, openrouter, gemini }
 
 abstract class AiProviderAdapter {
   String get providerName;
@@ -157,10 +157,10 @@ class _GeminiProviderAdapter implements AiProviderAdapter {
       );
 
       final response = await model.generateContent([content]).timeout(
-        const Duration(seconds: 35),
+        const Duration(seconds: 12),
         onTimeout: () {
-          print('⏱️ [GEMINI TIMEOUT] Direct SDK response timed out after 35 seconds on model $geminiModel.');
-          throw TimeoutException('Gemini Direct SDK response timed out after 35 seconds on model $geminiModel');
+          print('⏱️ [GEMINI TIMEOUT] Direct SDK response timed out after 12 seconds on model $geminiModel.');
+          throw TimeoutException('Gemini Direct SDK response timed out after 12 seconds on model $geminiModel');
         },
       );
       final text = response.text ?? '';
@@ -175,7 +175,7 @@ class _GeminiProviderAdapter implements AiProviderAdapter {
 
       // تصنيف وتشخيص الخطأ التقني
       if (e is TimeoutException || errorStr.contains('timeout')) {
-        print('🚨 [CRITICAL DIAGNOSIS]: TIMEOUT ERROR! Handshake/response exceeded 35 seconds on model $geminiModel.');
+        print('🚨 [CRITICAL DIAGNOSIS]: TIMEOUT ERROR! Handshake/response exceeded 12 seconds on model $geminiModel.');
       } else if (errorStr.contains('location') || errorStr.contains('not supported') || errorStr.contains('country')) {
         print('🚨 [CRITICAL DIAGNOSIS]: GEO-LOCATION RESTRICTION detected!');
       } else if (errorStr.contains('permission_denied') || errorStr.contains('403') || errorStr.contains('blocked')) {
@@ -186,6 +186,71 @@ class _GeminiProviderAdapter implements AiProviderAdapter {
       print('❌ Direct Gemini SDK attempt failed on $platformName: $e');
       throw e;
     }
+  }
+}
+
+class _GroqProviderAdapter implements AiProviderAdapter {
+  @override
+  String get providerName => 'groq';
+
+  @override
+  Stream<String> streamExecute({
+    required Dio dio,
+    required String prompt,
+    List<String>? imagesB64,
+  }) async* {
+    final result = await execute(
+      dio: dio,
+      prompt: prompt,
+      imagesB64: imagesB64,
+    );
+    if (result.isNotEmpty) {
+      yield result;
+    }
+  }
+
+  @override
+  Future<String> execute({required Dio dio, required String prompt, List<String>? imagesB64}) async {
+    final apiKey = dotenv.env['GROQ_API_KEY'] ?? '';
+    if (apiKey.isEmpty) {
+      throw Exception('Missing GROQ_API_KEY');
+    }
+
+    final String modelName = (dotenv.env['GROQ_MODEL']?.trim().isNotEmpty == true)
+        ? dotenv.env['GROQ_MODEL']!.trim()
+        : 'llama-3.3-70b-versatile';
+
+    final fastDio = Dio(BaseOptions(
+      connectTimeout: const Duration(seconds: 8),
+      receiveTimeout: const Duration(seconds: 8),
+    ));
+
+    final response = await fastDio.post(
+      'https://api.groq.com/openai/v1/chat/completions',
+      options: Options(
+        contentType: 'application/json; charset=utf-8',
+        headers: {
+          'Authorization': 'Bearer $apiKey',
+        },
+      ),
+      data: {
+        'model': modelName,
+        'messages': [
+          {'role': 'user', 'content': prompt},
+        ],
+      },
+    );
+
+    if (response.statusCode == 200 && response.data != null) {
+      final choices = response.data['choices'] as List?;
+      if (choices != null && choices.isNotEmpty) {
+        final content = choices[0]['message']?['content'];
+        if (content != null && content.toString().trim().isNotEmpty) {
+          return content.toString();
+        }
+      }
+    }
+    throw Exception('Groq returned empty or invalid response');
   }
 }
 
@@ -354,52 +419,55 @@ class AiApiService {
     required String prompt,
     List<String>? imagesB64,
   }) async {
-    final geminiKey = apiKey ?? dotenv.env['GEMINI_API_KEY'] ?? '';
+    final groqKey = dotenv.env['GROQ_API_KEY'] ?? '';
     final openRouterKey = dotenv.env['OPENROUTER_API_KEY'] ?? '';
+    final geminiKey = apiKey ?? dotenv.env['GEMINI_API_KEY'] ?? '';
+    final bool hasImages = imagesB64 != null && imagesB64.isNotEmpty;
 
     String? rawResult;
-    String engineSource = 'Gemini Direct SDK';
-    String diagnosticTag = 'GEMINI_DIRECT_SDK';
+    String engineSource = 'Groq Fast Text';
+    String diagnosticTag = 'GROQ_FAST_TEXT';
 
-    // 🥇 1️⃣ المحاولة الأولى: Gemini المباشر بنموذج "gemini-1.5-flash" المستقر
-    if (geminiKey.isNotEmpty) {
+    // 🥇 1️⃣ المحاولة الأولى للنصوص: Groq السريع بمهلة 8 ثوانٍ (تُتخطى عند وجود صور)
+    if (!hasImages && groqKey.isNotEmpty) {
       try {
-        final geminiModel = dotenv.env['GEMINI_MODEL']?.trim().isNotEmpty == true
-            ? dotenv.env['GEMINI_MODEL']!.trim()
-            : 'gemini-1.5-flash';
+        final groqModel = (dotenv.env['GROQ_MODEL']?.trim().isNotEmpty == true)
+            ? dotenv.env['GROQ_MODEL']!.trim()
+            : 'llama-3.3-70b-versatile';
 
-        print('⚡ [fetchDiagnosis] Attempting Primary Engine: Gemini Direct SDK ($geminiModel v1beta)...');
-        final List<Part> parts = [TextPart(prompt)];
-        if (imagesB64 != null && imagesB64.isNotEmpty) {
-          for (final img in imagesB64) {
-            if (img.isNotEmpty) {
-              try {
-                final bytes = base64Decode(img);
-                parts.add(DataPart('image/png', bytes));
-              } catch (_) {}
-            }
+        print('⚡ [fetchDiagnosis] Attempting Primary Text Engine: Groq ($groqModel, 8s timeout)...');
+        final groqDio = Dio(BaseOptions(
+          connectTimeout: const Duration(seconds: 8),
+          receiveTimeout: const Duration(seconds: 8),
+        ));
+        final groqRes = await groqDio.post(
+          'https://api.groq.com/openai/v1/chat/completions',
+          options: Options(
+            contentType: 'application/json; charset=utf-8',
+            headers: {'Authorization': 'Bearer $groqKey'},
+          ),
+          data: {
+            'model': groqModel,
+            'messages': [
+              {'role': 'user', 'content': prompt},
+            ],
+          },
+        );
+        if (groqRes.statusCode == 200 && groqRes.data != null) {
+          final content = groqRes.data['choices']?[0]?['message']?['content'];
+          if (content != null && content.toString().trim().isNotEmpty) {
+            rawResult = content.toString();
+            engineSource = 'Groq ($groqModel)';
+            diagnosticTag = 'GROQ_FAST_TEXT';
+            print('✅ [fetchDiagnosis] Groq succeeded with model: $groqModel');
           }
         }
-        final model = GenerativeModel(
-          model: geminiModel,
-          apiKey: geminiKey,
-          requestOptions: const RequestOptions(apiVersion: 'v1beta'),
-        );
-        final response = await model.generateContent([Content.multi(parts)]).timeout(
-          const Duration(seconds: 35),
-        );
-        if (response.text != null && response.text!.trim().isNotEmpty) {
-          rawResult = response.text;
-          engineSource = 'Gemini Direct SDK ($geminiModel)';
-          diagnosticTag = 'GEMINI_DIRECT_SDK';
-          print('✅ [fetchDiagnosis] Direct Gemini SDK succeeded!');
-        }
-      } catch (geminiErr) {
-        print('⚠️ [fetchDiagnosis] Direct Gemini SDK failed ($geminiErr). Switching instantly to OpenRouter fallback...');
+      } catch (groqErr) {
+        print('⚠️ [fetchDiagnosis] Groq failed/timed out ($groqErr). Switching instantly to OpenRouter...');
       }
     }
 
-    // 🥈 2️⃣ المحاولة الثانية: OpenRouter بنموذج "qwen/qwen3.8-27b:free" حصراً
+    // 🥈 2️⃣ المحاولة الأساسية للصور (والبديلة للنصوص): OpenRouter (openai/gpt-4o-mini)
     if ((rawResult == null || rawResult.trim().isEmpty) && openRouterKey.isNotEmpty) {
       try {
         final fallbackModel = (dotenv.env['OPENROUTER_MODEL']?.trim().isNotEmpty == true)
@@ -465,6 +533,44 @@ class AiApiService {
         }
       } catch (openRouterErr) {
         print('❌ [fetchDiagnosis] OpenRouter execution error: $openRouterErr');
+      }
+    }
+
+    // 🥉 3️⃣ المحاولة الثالثة الاحتياطية: Gemini Direct SDK
+    if ((rawResult == null || rawResult.trim().isEmpty) && geminiKey.isNotEmpty) {
+      try {
+        final geminiModel = dotenv.env['GEMINI_MODEL']?.trim().isNotEmpty == true
+            ? dotenv.env['GEMINI_MODEL']!.trim()
+            : 'gemini-2.5-flash';
+
+        print('⚡ [fetchDiagnosis] Attempting Backup Engine: Gemini Direct SDK ($geminiModel)...');
+        final List<Part> parts = [TextPart(prompt)];
+        if (imagesB64 != null && imagesB64.isNotEmpty) {
+          for (final img in imagesB64) {
+            if (img.isNotEmpty) {
+              try {
+                final bytes = base64Decode(img);
+                parts.add(DataPart('image/png', bytes));
+              } catch (_) {}
+            }
+          }
+        }
+        final model = GenerativeModel(
+          model: geminiModel,
+          apiKey: geminiKey,
+          requestOptions: const RequestOptions(apiVersion: 'v1beta'),
+        );
+        final response = await model.generateContent([Content.multi(parts)]).timeout(
+          const Duration(seconds: 12),
+        );
+        if (response.text != null && response.text!.trim().isNotEmpty) {
+          rawResult = response.text;
+          engineSource = 'Gemini Direct SDK ($geminiModel)';
+          diagnosticTag = 'GEMINI_DIRECT_SDK';
+          print('✅ [fetchDiagnosis] Direct Gemini SDK succeeded!');
+        }
+      } catch (geminiErr) {
+        print('⚠️ [fetchDiagnosis] Direct Gemini SDK failed ($geminiErr).');
       }
     }
 
@@ -816,6 +922,7 @@ class AiApiService {
 
   AiApiService() {
     _router = AiProviderRouter()
+      ..register(AiProvider.groq, _GroqProviderAdapter())
       ..register(AiProvider.gemini, _GeminiProviderAdapter())
       ..register(AiProvider.openrouter, _OpenRouterProviderAdapter());
   }
@@ -1120,6 +1227,35 @@ class AiApiService {
   }) async {
     print("ENTER _callProvider (Active selection: $provider)");
 
+    // Case 0: Primary text provider is Groq (8s); route images or failures to OpenRouter
+    if (provider == AiProvider.groq) {
+      final hasImages = imagesB64 != null && imagesB64.isNotEmpty;
+      if (!hasImages) {
+        try {
+          print("⚡ Executing Primary Provider: Groq (8s timeout)...");
+          final result = await _router.execute(
+            provider: AiProvider.groq,
+            dio: dio,
+            prompt: prompt,
+          );
+          lastActiveProvider = AiProvider.groq;
+          lastActiveEngineTag = 'GROQ_FAST_TEXT';
+          return result;
+        } catch (groqError) {
+          print("⚠️ Groq Failed/Timed out: $groqError. Switching to OpenRouter...");
+        }
+      }
+      final fallbackResult = await _router.execute(
+        provider: AiProvider.openrouter,
+        dio: dio,
+        prompt: prompt,
+        imagesB64: imagesB64,
+      );
+      lastActiveProvider = AiProvider.openrouter;
+      lastActiveEngineTag = 'OPENROUTER_FALLBACK';
+      return fallbackResult;
+    }
+
     // Case 1: Primary provider is Gemini, apply automated fallback wrapper
     if (provider == AiProvider.gemini) {
       try {
@@ -1169,9 +1305,9 @@ class AiApiService {
   AiProvider _selectPreferredProvider() {
     print('STEP 4 _selectPreferredProvider()');
 
-    final geminiKey = dotenv.env['GEMINI_API_KEY'] ?? '';
-    if (geminiKey.isNotEmpty) {
-      return AiProvider.gemini;
+    final groqKey = dotenv.env['GROQ_API_KEY'] ?? '';
+    if (groqKey.isNotEmpty) {
+      return AiProvider.groq;
     }
 
     final openRouterKey = dotenv.env['OPENROUTER_API_KEY'] ?? '';
@@ -1179,7 +1315,12 @@ class AiApiService {
       return AiProvider.openrouter;
     }
 
-    throw Exception('Missing GEMINI_API_KEY and OPENROUTER_API_KEY');
+    final geminiKey = dotenv.env['GEMINI_API_KEY'] ?? '';
+    if (geminiKey.isNotEmpty) {
+      return AiProvider.gemini;
+    }
+
+    throw Exception('Missing GROQ_API_KEY, OPENROUTER_API_KEY, and GEMINI_API_KEY');
   }
 
   /// 8️⃣ بناء التقرير التشخيصي المنظم من عدة مزودات AI

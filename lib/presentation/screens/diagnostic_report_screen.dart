@@ -14,6 +14,7 @@ import '../widgets/forum_models_and_providers.dart';
 import '../widgets/engineering_diagnosis_loading_view.dart';
 import '../widgets/contextual_diagnostic_chat_sheet.dart';
 import '../widgets/stt_helper.dart';
+import '../../data/services/pdf_export_service.dart';
 
 class DiagnosticReportView extends ConsumerStatefulWidget {
   final DiagnosticReportModel? initialReport;
@@ -27,6 +28,53 @@ class _DiagnosticReportViewState extends ConsumerState<DiagnosticReportView> {
   DiagnosticReportModel? _localReport;
   DiagnosticReportModel? activeReport;
   bool _isSent = false; // حماية الإرسال المتكرر — يُعطَّل الزران بعد أول submitForReview
+  bool _isExportingPdf = false;
+
+  Future<void> _exportPdfReport({
+    required DiagnosticReportModel report,
+    required bool isRtl,
+    BuildContext? buttonContext,
+  }) async {
+    if (_isExportingPdf) return;
+    Rect? shareOrigin;
+    final box = buttonContext?.findRenderObject() as RenderBox?;
+    if (box != null && box.hasSize) {
+      shareOrigin = box.localToGlobal(Offset.zero) & box.size;
+    } else if (mounted) {
+      final size = MediaQuery.of(context).size;
+      shareOrigin = Rect.fromCenter(
+        center: Offset(size.width / 2, size.height / 2),
+        width: 1,
+        height: 1,
+      );
+    }
+    setState(() => _isExportingPdf = true);
+    try {
+      await PdfExportService.exportAndShareReport(
+        report: report,
+        chatHistory: List<DiagnosticChatMessage>.from(_chatHistory),
+        isRtl: isRtl,
+        sharePositionOrigin: shareOrigin,
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: const Color(0xFFDC2626),
+            content: Text(
+              isRtl
+                  ? 'تعذر إنشاء أو مشاركة ملف PDF: $e'
+                  : 'Failed to export or share PDF: $e',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isExportingPdf = false);
+      }
+    }
+  }
   int currentStepIndex = 0; 
   int selectedCauseIndex = 0;
   
@@ -382,6 +430,42 @@ class _DiagnosticReportViewState extends ConsumerState<DiagnosticReportView> {
           centerTitle: true,
           elevation: 0,
           iconTheme: const IconThemeData(color: Colors.black87),
+          actions: [
+            if (!engineState.isLoading && !isInsufficientData)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                child: _isExportingPdf
+                    ? const Center(
+                        child: SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                      )
+                    : Builder(
+                        builder: (btnContext) => TextButton.icon(
+                          onPressed: () => _exportPdfReport(
+                            report: safeReport,
+                            isRtl: isRtl,
+                            buttonContext: btnContext,
+                          ),
+                          icon: const Icon(
+                            Icons.picture_as_pdf_rounded,
+                            color: Color(0xFF0F75BC),
+                            size: 20,
+                          ),
+                          label: Text(
+                            isRtl ? 'مشاركة PDF' : 'Share PDF',
+                            style: const TextStyle(
+                              color: Color(0xFF0F75BC),
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                      ),
+              ),
+          ],
         ),
         body: SafeArea(
           child: Center(
