@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:dr_fix/main.dart';
 import 'forum_models_and_providers.dart';
 
 class PostReviewDialog extends ConsumerStatefulWidget {
@@ -77,8 +78,22 @@ class _PostReviewDialogState extends ConsumerState<PostReviewDialog> {
   Widget build(BuildContext context) {
     final formState = ref.watch(newPostProvider);
     final bool hasImg = formState.localImagePath != null;
+    final bool isRtl = ref.watch(localeProvider).languageCode == 'ar';
 
-    return Padding(
+    final categories = <Map<String, String>>[
+      {'value': 'أنظمة هيدروليك', 'ar': 'أنظمة هيدروليك', 'en': 'Hydraulics'},
+      {'value': 'تكييف وتبريد', 'ar': 'تكييف وتبريد', 'en': 'HVAC & Cooling'},
+      {'value': 'كهرباء', 'ar': 'كهرباء', 'en': 'Electrical'},
+      {'value': 'أنظمة صناعية', 'ar': 'أنظمة صناعية', 'en': 'Industrial Systems'},
+      {'value': 'أجهزة منزلية', 'ar': 'أجهزة منزلية', 'en': 'Home Appliances'},
+      {'value': 'سيارات ومركبات', 'ar': 'سيارات ومركبات', 'en': 'Automotive'},
+      {'value': 'هواتف ذكية وأجهزة لوحية', 'ar': 'هواتف ذكية وأجهزة لوحية', 'en': 'Smartphones & Mobile Devices'},
+      {'value': 'أخرى', 'ar': 'أخرى', 'en': 'Other'},
+    ];
+
+    return Directionality(
+      textDirection: isRtl ? TextDirection.rtl : TextDirection.ltr,
+      child: Padding(
       padding: EdgeInsets.only(
         top: 20, 
         left: 16, 
@@ -99,10 +114,10 @@ class _PostReviewDialogState extends ConsumerState<PostReviewDialog> {
             // 👤 حقل اسم الفني الشخصي
             TextField(
               controller: _name,
-              decoration: const InputDecoration(
-                hintText: 'أدخل اسمك الشخصي أو المهني...',
-                hintStyle: TextStyle(fontSize: 13, color: Color(0xFF94A3B8)),
-                border: OutlineInputBorder(),
+              decoration: InputDecoration(
+                hintText: isRtl ? 'أدخل اسمك الشخصي أو المهني...' : 'Enter your name or signature...',
+                hintStyle: const TextStyle(fontSize: 13, color: Color(0xFF94A3B8)),
+                border: const OutlineInputBorder(),
               ),
               style: const TextStyle(fontSize: 14, fontFamily: 'Tajawal'),
             ),
@@ -137,18 +152,9 @@ class _PostReviewDialogState extends ConsumerState<PostReviewDialog> {
             // 📁 قائمة اختيار قسم العطل الفني
             DropdownButtonFormField<String>(
               value: _selectedCat,
-              items: [
-                'أنظمة هيدروليك',
-                'تكييف وتبريد',
-                'كهرباء',
-                'أنظمة صناعية',
-                'أجهزة منزلية',
-                'سيارات ومركبات',
-                'سباكة',
-                'أخرى'
-              ].map((cat) => DropdownMenuItem(
-                  value: cat,
-                  child: Text(cat, style: const TextStyle(fontSize: 12))
+              items: categories.map((cat) => DropdownMenuItem(
+                  value: cat['value'],
+                  child: Text(isRtl ? cat['ar']! : cat['en']!, style: const TextStyle(fontSize: 12))
                 )).toList(),
               onChanged: (val) => _selectedCat = val!,
               decoration: const InputDecoration(
@@ -187,18 +193,18 @@ class _PostReviewDialogState extends ConsumerState<PostReviewDialog> {
                     // 1️⃣ التحقق من تعبئة الحقول الأساسية المطلوبة للنشر
                     if (titleText.isEmpty || descText.isEmpty) {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text("يرجى ملء الحقول المطلوبة (العنوان والوصف)"))
+                        SnackBar(content: Text(isRtl ? 'يرجى ملء الحقول المطلوبة (العنوان والوصف)' : 'Please fill in the required fields (title and description)'))
                       );
                       return;
                     }
 
                     final nameText = _name.text.trim();
-                    final authorName = nameText.isEmpty ? 'مجهول' : nameText;
+                    final authorName = nameText.isEmpty ? (isRtl ? 'مجهول' : 'Anonymous') : nameText;
 
                     // 2️⃣ الفحص الأمني للألفاظ والكلمات المحظورة لحماية بيئة المجتمع
                     if (_hasProfanity(titleText) || _hasProfanity(descText) || _hasProfanity(authorName)) {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text("تحذير أمني: يحتوي المنشور على كلمات غير لائقة"))
+                        SnackBar(content: Text(isRtl ? 'تحذير أمني: يحتوي المنشور على كلمات غير لائقة' : 'Security warning: post contains inappropriate language'))
                       );
                       return;
                     }
@@ -225,9 +231,11 @@ class _PostReviewDialogState extends ConsumerState<PostReviewDialog> {
                       if (mounted) {
                         Navigator.pop(context);
                         ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text("تم إرسال العطل للمراجعة وسوف يظهر فور موافقة الأدمن بسلامة."),
-                            backgroundColor: Colors.blue,
+                          SnackBar(
+                            content: Text(isRtl
+                                ? 'تم إرسال العطل للمراجعة وسوف يظهر فور موافقة الأدمن بسلامة.'
+                                : 'Post submitted for review and will appear once approved by admin.'),
+                            backgroundColor: const Color(0xFF0F75BC),
                           )
                         );
                       }
@@ -237,7 +245,7 @@ class _PostReviewDialogState extends ConsumerState<PostReviewDialog> {
                           _isSubmitting = false;
                         });
                         ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text("حدث خطأ أثناء الإرسال: $e"))
+                          SnackBar(content: Text(isRtl ? 'حدث خطأ أثناء الإرسال: $e' : 'Error submitting post: $e'))
                         );
                       }
                     }
@@ -257,6 +265,7 @@ class _PostReviewDialogState extends ConsumerState<PostReviewDialog> {
             ),
           ],
         ),
+      ),
       ),
     );
   }

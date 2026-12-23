@@ -9,7 +9,14 @@ import 'package:dr_fix/presentation/widgets/custom_drawer.dart';
 /// واجهة بتصميم مميز وعصري (Material 3) تدعم اللغتين العربية والإنجليزية.
 /// تتيح إرسال الاقتراحات والإبلاغ عن المشاكل مع اختبار المزامنة في وضع عدم الاتصال (Offline).
 class ContactSupportScreen extends ConsumerStatefulWidget {
-  const ContactSupportScreen({Key? key}) : super(key: key);
+  final String? initialTitle;
+  final String? initialCategory;
+
+  const ContactSupportScreen({
+    Key? key,
+    this.initialTitle,
+    this.initialCategory,
+  }) : super(key: key);
 
   @override
   ConsumerState<ContactSupportScreen> createState() => _ContactSupportScreenState();
@@ -22,6 +29,18 @@ class _ContactSupportScreenState extends ConsumerState<ContactSupportScreen> {
   final _emailController = TextEditingController();
   
   String _selectedType = 'Bug'; // القيمة الافتراضية للنوع
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.initialTitle != null && widget.initialTitle!.isNotEmpty) {
+      _titleController.text = widget.initialTitle!;
+    }
+    if (widget.initialCategory != null &&
+        const ['Bug', 'Suggestion', 'Question'].contains(widget.initialCategory)) {
+      _selectedType = widget.initialCategory!;
+    }
+  }
 
   @override
   void dispose() {

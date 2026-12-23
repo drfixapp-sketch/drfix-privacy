@@ -600,16 +600,37 @@ class _DiagnosticReportViewState extends ConsumerState<DiagnosticReportView> {
                     if (safeReport.potentialPartsToInspect.isEmpty)
                       Text(noPartsText, style: const TextStyle(color: Colors.grey)),
                     ...List.generate(safeReport.potentialPartsToInspect.length, (index) {
+                      final rawPart = safeReport.potentialPartsToInspect[index];
+                      final splitParts = rawPart.split(RegExp(r'\n?Reason:\s*', caseSensitive: false));
+                      final partTitle = splitParts.first.trim();
+                      final partReason = splitParts.length > 1 ? splitParts.sublist(1).join(' ').trim() : '';
+
                       return Padding(
-                        padding: const EdgeInsets.only(bottom: 4),
+                        padding: const EdgeInsets.only(bottom: 6),
                         child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Icon(Icons.build, size: 14, color: Colors.blueGrey),
+                            const Padding(
+                              padding: EdgeInsets.only(top: 3),
+                              child: Icon(Icons.build, size: 14, color: Colors.blueGrey),
+                            ),
                             const SizedBox(width: 8),
                             Expanded(
-                              child: Text(
-                                safeReport.potentialPartsToInspect[index],
-                                style: const TextStyle(fontSize: 13, color: Colors.black87),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    partTitle,
+                                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Colors.black87),
+                                  ),
+                                  if (partReason.isNotEmpty) ...[
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      isRtl ? 'السبب: $partReason' : 'Reason: $partReason',
+                                      style: const TextStyle(fontSize: 11.5, color: Color(0xFF64748B), height: 1.35),
+                                    ),
+                                  ],
+                                ],
                               ),
                             ),
                           ],

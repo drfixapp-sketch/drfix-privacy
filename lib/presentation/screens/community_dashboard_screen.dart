@@ -7,8 +7,11 @@ import 'package:dr_fix/presentation/widgets/custom_drawer.dart';
 import 'package:dr_fix/presentation/widgets/community_provider.dart';
 import 'package:dr_fix/data/models/community_post_model.dart';
 import 'package:dr_fix/data/models/verified_fault_model.dart';
+import 'package:dr_fix/presentation/providers/auth_provider.dart';
 import 'package:dr_fix/presentation/providers/verified_faults_provider.dart';
+import 'package:dr_fix/presentation/screens/login_screen.dart';
 import 'package:dr_fix/presentation/screens/verified_fault_detail_screen.dart';
+import 'package:dr_fix/presentation/widgets/forum_models_and_providers.dart';
 
 class CommunityDashboardContent extends ConsumerStatefulWidget {
   final bool showPostFeed;
@@ -53,7 +56,18 @@ class _CommunityDashboardContentState extends ConsumerState<CommunityDashboardCo
     final String searchHint = isRtl ? 'ابحث في الشركة، الجهاز، العطل أو النظام' : 'Search by manufacturer, device, fault or system';
     final String headerLabel = isRtl ? 'أحدث حالات الاعتماد الموثقة' : 'Latest verified cases';
 
-    final tags = ['الكل', 'صناعي', 'كهرباء', 'ميكانيك', 'أنظمة الهيدروليك', 'أجهزة منزلية', 'تبريد وتكييف', 'سيارات ومركبات', 'سباكة', 'أخرى'];
+    final tags = <Map<String, String>>[
+      {'value': 'الكل', 'ar': 'الكل', 'en': 'All'},
+      {'value': 'صناعي', 'ar': 'صناعي', 'en': 'Industrial'},
+      {'value': 'كهرباء', 'ar': 'كهرباء', 'en': 'Electrical'},
+      {'value': 'ميكانيك', 'ar': 'ميكانيك', 'en': 'Mechanical'},
+      {'value': 'أنظمة الهيدروليك', 'ar': 'أنظمة الهيدروليك', 'en': 'Hydraulics'},
+      {'value': 'أجهزة منزلية', 'ar': 'أجهزة منزلية', 'en': 'Home Appliances'},
+      {'value': 'تبريد وتكييف', 'ar': 'تبريد وتكييف', 'en': 'HVAC & Cooling'},
+      {'value': 'سيارات ومركبات', 'ar': 'سيارات ومركبات', 'en': 'Automotive'},
+      {'value': 'هواتف ذكية وأجهزة لوحية', 'ar': 'هواتف ذكية وأجهزة لوحية', 'en': 'Smartphones & Mobile Devices'},
+      {'value': 'أخرى', 'ar': 'أخرى', 'en': 'Other'},
+    ];
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -100,15 +114,17 @@ class _CommunityDashboardContentState extends ConsumerState<CommunityDashboardCo
         Wrap(
           spacing: 6,
           runSpacing: 6,
-          children: tags.map((String tag) {
-            final selected = activeTag == tag;
+          children: tags.map((Map<String, String> tag) {
+            final value = tag['value']!;
+            final label = isRtl ? tag['ar']! : tag['en']!;
+            final selected = activeTag == value;
             return ChoiceChip(
-              label: Text(tag, style: const TextStyle(fontFamily: 'Tajawal', fontSize: 12)),
+              label: Text(label, style: const TextStyle(fontFamily: 'Tajawal', fontSize: 12)),
               selected: selected,
               onSelected: (_) {
-                ref.read(verifiedFaultsSelectedSectorProvider.notifier).state = tag;
+                ref.read(verifiedFaultsSelectedSectorProvider.notifier).state = value;
               },
-              selectedColor: const Color(0xFF0F75BC).withOpacity(0.12),
+              selectedColor: const Color(0xFF0F75BC).withValues(alpha: 0.12),
               side: BorderSide(color: selected ? const Color(0xFF0F75BC) : const Color(0xFFE2E8F0)),
             );
           }).toList(),
@@ -713,6 +729,184 @@ class _CommunityDashboardContentState extends ConsumerState<CommunityDashboardCo
 class CommunityDashboardScreen extends ConsumerWidget {
   const CommunityDashboardScreen({Key? key}) : super(key: key);
 
+  void _openProposeFaultSheet(BuildContext context, WidgetRef ref, bool isRtl) {
+    final authState = ref.read(authProvider);
+    final user = authState.user;
+    if (authState.status != AuthStatus.authenticated || user == null || user.isGuest) {
+      showDialog(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: Text(
+            isRtl ? 'تسجيل الدخول مطلوب' : 'Sign In Required',
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, fontFamily: 'Tajawal'),
+          ),
+          content: Text(
+            isRtl
+                ? 'لاقتراح عطل موثق جديد في الموسوعة، يرجى تسجيل الدخول أو إنشاء حساب أولاً.'
+                : 'To propose a new verified fault to the encyclopedia, please sign in or register first.',
+            style: const TextStyle(fontSize: 12.5, color: Color(0xFF475569), fontFamily: 'Tajawal'),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: Text(isRtl ? 'إلغاء' : 'Cancel', style: const TextStyle(color: Colors.grey)),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF0F75BC),
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () {
+                Navigator.pop(ctx);
+                Navigator.push(context, MaterialPageRoute(builder: (_) => const LoginScreen()));
+              },
+              child: Text(isRtl ? 'تسجيل الدخول' : 'Sign In'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+
+    final sectors = const [
+      'صناعي',
+      'كهرباء',
+      'ميكانيك',
+      'أنظمة الهيدروليك',
+      'أجهزة منزلية',
+      'تبريد وتكييف',
+      'سيارات ومركبات',
+      'هواتف ذكية وأجهزة لوحية',
+      'أخرى',
+    ];
+    String selectedSector = sectors.first;
+    final titleCtrl = TextEditingController();
+    final descCtrl = TextEditingController();
+    final formKey = GlobalKey<FormState>();
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetCtx) => StatefulBuilder(
+        builder: (sheetCtx, setSheetState) => Directionality(
+          textDirection: isRtl ? TextDirection.rtl : TextDirection.ltr,
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              20,
+              16,
+              20,
+              MediaQuery.of(sheetCtx).viewInsets.bottom + 20,
+            ),
+            child: SingleChildScrollView(
+              child: Form(
+                key: formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      isRtl ? 'اقترح عطل موثق جديد' : 'Propose New Verified Fault',
+                      style: const TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF0F75BC),
+                        fontFamily: 'Tajawal',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      value: selectedSector,
+                      decoration: InputDecoration(
+                        labelText: isRtl ? 'القطاع الهندسي' : 'Sector',
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                      items: sectors
+                          .map((s) => DropdownMenuItem(value: s, child: Text(s)))
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) setSheetState(() => selectedSector = v);
+                      },
+                    ),
+                    const SizedBox(height: 10),
+                    TextFormField(
+                      controller: titleCtrl,
+                      decoration: InputDecoration(
+                        labelText: isRtl ? 'عنوان العطل' : 'Fault Title',
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                      validator: (v) => (v == null || v.trim().isEmpty)
+                          ? (isRtl ? 'مطلوب إدخال العنوان' : 'Title is required')
+                          : null,
+                    ),
+                    const SizedBox(height: 10),
+                    TextFormField(
+                      controller: descCtrl,
+                      maxLines: 4,
+                      decoration: InputDecoration(
+                        labelText: isRtl
+                            ? 'وصف العطل وخطوات الحل المعتمد'
+                            : 'Fault Description & Verified Solution',
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                      validator: (v) => (v == null || v.trim().length < 10)
+                          ? (isRtl ? 'يرجى كتابة التفاصيل والحل' : 'Please enter details & solution')
+                          : null,
+                    ),
+                    const SizedBox(height: 14),
+                    ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF0F75BC),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                      onPressed: () {
+                        if (!(formKey.currentState?.validate() ?? false)) return;
+                        final authorName = (user.displayName?.trim().isNotEmpty ?? false)
+                            ? user.displayName!.trim()
+                            : (user.email ?? (isRtl ? 'مهندس مساهم' : 'Contributor'));
+                        ref.read(forumProvider.notifier).submitForReview(
+                              author: authorName,
+                              specialty: '[KB] $selectedSector',
+                              title: isRtl
+                                  ? '📘 [موسوعة] ${titleCtrl.text.trim()}'
+                                  : '📘 [KB] ${titleCtrl.text.trim()}',
+                              description: descCtrl.text.trim(),
+                              category: '[KB] $selectedSector',
+                            );
+                        Navigator.pop(sheetCtx);
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            backgroundColor: const Color(0xFF059669),
+                            content: Text(
+                              isRtl
+                                  ? 'شكراً لمساهمتك! تم إرسال العطل للمراجعة وسيُنشر في الموسوعة فور الاعتماد.'
+                                  : 'Thank you! Fault submitted for admin review and will publish once approved.',
+                            ),
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.send_rounded, size: 18),
+                      label: Text(
+                        isRtl ? 'إرسال للمراجعة والاعتماد' : 'Submit for Review',
+                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isRtl = ref.watch(localeProvider).languageCode == 'ar';
@@ -737,13 +931,23 @@ class CommunityDashboardScreen extends ConsumerWidget {
           elevation: 0.5,
           automaticallyImplyLeading: true,
         ),
+        floatingActionButton: FloatingActionButton.extended(
+          backgroundColor: const Color(0xFF0F75BC),
+          foregroundColor: Colors.white,
+          onPressed: () => _openProposeFaultSheet(context, ref, isRtl),
+          icon: const Icon(Icons.add_circle_outline_rounded, size: 19),
+          label: Text(
+            isRtl ? 'أضف عطل موثق' : 'Propose Verified Fault',
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, fontFamily: 'Tajawal'),
+          ),
+        ),
         body: Center(
           child: Container(
-            constraints: const BoxConstraints(maxWidth: 450),
+            constraints: const BoxConstraints(maxWidth: 680),
             color: Colors.white,
             child: SafeArea(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.all(12),
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 80),
                 child: const CommunityDashboardContent(),
               ),
             ),

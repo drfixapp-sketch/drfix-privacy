@@ -50,14 +50,14 @@ class ForumScreen extends ConsumerWidget {
     final Map<String, String> txtAr = {
       'header_t': '💬 زاوية مجتمع تبادل الخبرات',
       'header_d': '👥 يوجد الآن 1436 فني متصل جاهز للمساعدة',
-      'search_h': 'ابحث عن عطل أو منشور هندسي', 'filter_all': 'الكل', 'filter_hyd': 'هيدروليك', 'filter_hvac': 'تكييف', 'filter_elec': 'كهرباء', 'filter_ind': 'صناعي', 'filter_home': 'منزلي', 'filter_auto': 'سيارات', 'filter_plumb': 'سباكة', 'filter_other': 'أخرى',
+      'search_h': 'ابحث عن عطل أو منشور هندسي', 'filter_all': 'الكل', 'filter_hyd': 'هيدروليك', 'filter_hvac': 'تكييف', 'filter_elec': 'كهرباء', 'filter_ind': 'صناعي', 'filter_home': 'منزلي', 'filter_auto': 'سيارات', 'filter_plumb': 'هواتف ذكية وأجهزة لوحية', 'filter_other': 'أخرى',
       'sort_new': 'الأحدث', 'sort_view': 'الأكثر مشاهدة', 'sort_vote': 'الأعلى تقييماً', 'suggest_lbl': '💡 اقتراحات بحث مطابقة', 'fab_lbl': 'طرح عطل',
       'pop_title': '📥 إضافة ونشر عطل جديد بمجتمع الخبرات', 'pop_name_h': 'اسمك الكريم أو لقبك الفني الفعلي', 'pop_badge_h': 'تخصصك الميداني الفعلي', 'pop_topic_h': 'عنوان العطل والمشكلة باختصار وإيجاز', 'pop_desc_h': 'وصف المشكلة الهندسية بالتفصيل ليتسنى فحصها', 'pop_img_btn': 'إرفاق صورة العطل محلياً', 'pop_img_ok': 'تم إرفاق صورة العطل بنجاح', 'pop_submit': 'نشر وتعميم العطل حياً',
     };
 
     final Map<String, String> txtEn = {
       'header_t': '💬 Forum Base', 'header_d': '👥 1436 Live Online', 'search_h': 'Search engineering faults',
-      'filter_all': 'All', 'filter_hyd': 'Hydraulics', 'filter_hvac': 'HVAC', 'filter_elec': 'Electrical', 'filter_ind': 'Industrial', 'filter_home': 'Appliances', 'filter_auto': 'Automotive', 'filter_plumb': 'Plumbing', 'filter_other': 'Other',
+      'filter_all': 'All', 'filter_hyd': 'Hydraulics', 'filter_hvac': 'HVAC', 'filter_elec': 'Electrical', 'filter_ind': 'Industrial', 'filter_home': 'Appliances', 'filter_auto': 'Automotive', 'filter_plumb': 'Smartphones & Mobile Devices', 'filter_other': 'Other',
       'sort_new': 'Newest', 'sort_view': 'Most Viewed', 'sort_vote': 'Top Rated', 'suggest_lbl': 'Suggestions', 'fab_lbl': 'Post Fault',
       'pop_title': 'Post New Fault', 'pop_name_h': 'Your name signature', 'pop_badge_h': 'Your specialty expert', 'pop_topic_h': 'Summary of breakdown', 'pop_desc_h': 'Describe failure details', 'pop_img_btn': 'Attach Photo', 'pop_img_ok': 'Photo Attached', 'pop_submit': 'Publish Live',
     };
@@ -94,7 +94,9 @@ class ForumScreen extends ConsumerWidget {
       final matchesCategory = categoryFilter == 'all' ||
           categoryFilter == 'الكل' ||
           post.category.toLowerCase().contains(categoryFilter.toLowerCase()) ||
-          post.title.toLowerCase().contains(categoryFilter.toLowerCase());
+          post.title.toLowerCase().contains(categoryFilter.toLowerCase()) ||
+          (categoryFilter == 'أخرى' &&
+              (post.category.contains('سباكة') || post.category.toLowerCase().contains('plumbing')));
 
       return matchesSearch && matchesCategory;
     }).toList();
@@ -134,7 +136,7 @@ class ForumScreen extends ConsumerWidget {
         ),
         body: Center(
           child: Container(
-            constraints: const BoxConstraints(maxWidth: 450),
+            constraints: const BoxConstraints(maxWidth: 680),
             color: Colors.white,
             child: SafeArea(
               child: SingleChildScrollView(
@@ -193,19 +195,19 @@ class ForumScreen extends ConsumerWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Row(
-                            children: const [
-                              Icon(Icons.emoji_events_rounded, color: Color(0xFFB8860B), size: 18),
-                              SizedBox(width: 6),
+                            children: [
+                              const Icon(Icons.emoji_events_rounded, color: Color(0xFFB8860B), size: 18),
+                              const SizedBox(width: 6),
                               Text(
-                                'الخبير المتميز اليوم',
-                                style: TextStyle(fontFamily: 'Tajawal', fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF0F766E)),
+                                isRtl ? 'الخبير المتميز اليوم' : 'Featured Expert Today',
+                                style: const TextStyle(fontFamily: 'Tajawal', fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF0F766E)),
                               ),
                             ],
                           ),
                           const SizedBox(height: 10),
-                          const Text(
-                            'م. يوسف محمد',
-                            style: TextStyle(fontFamily: 'Tajawal', fontSize: 20, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
+                          Text(
+                            isRtl ? 'م. يوسف محمد' : 'Eng. Yousef Mohammed',
+                            style: const TextStyle(fontFamily: 'Tajawal', fontSize: 20, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
                           ),
                           const SizedBox(height: 10),
                           Row(
@@ -219,17 +221,17 @@ class ForumScreen extends ConsumerWidget {
                                   borderRadius: BorderRadius.circular(999),
                                   border: Border.all(color: const Color(0xFF86EFAC)),
                                 ),
-                                child: const Text(
-                                  'خبير أنظمة معتمد',
-                                  style: TextStyle(fontFamily: 'Tajawal', fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF15803D)),
+                                child: Text(
+                                  isRtl ? 'خبير أنظمة معتمد' : 'Certified Systems Expert',
+                                  style: const TextStyle(fontFamily: 'Tajawal', fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF15803D)),
                                 ),
                               ),
                             ],
                           ),
                           const SizedBox(height: 8),
-                          const Text(
-                            'ساهم في حل أكثر من 342 عطل موثق',
-                            style: TextStyle(fontFamily: 'Tajawal', fontSize: 12, color: Color(0xFF475569)),
+                          Text(
+                            isRtl ? 'ساهم في حل أكثر من 342 عطل موثق' : 'Contributed to solving 342+ verified faults',
+                            style: const TextStyle(fontFamily: 'Tajawal', fontSize: 12, color: Color(0xFF475569)),
                           ),
                         ],
                       ),
@@ -256,7 +258,7 @@ class ForumScreen extends ConsumerWidget {
                         _buildFilterChip(ref, txt['filter_ind']!, 'صناعي', categoryFilter),
                         _buildFilterChip(ref, txt['filter_home']!, 'أجهزة منزلية', categoryFilter),
                         _buildFilterChip(ref, txt['filter_auto']!, 'سيارات', categoryFilter),
-                        _buildFilterChip(ref, txt['filter_plumb']!, 'سباكة', categoryFilter),
+                        _buildFilterChip(ref, txt['filter_plumb']!, 'هواتف ذكية وأجهزة لوحية', categoryFilter),
                         _buildFilterChip(ref, txt['filter_other']!, 'أخرى', categoryFilter),
                       ],
                     ),
@@ -337,10 +339,10 @@ class ForumScreen extends ConsumerWidget {
                                       child: Text(post.category, style: const TextStyle(fontFamily: 'Tajawal', color: Color(0xFF0F75BC), fontSize: 10, fontWeight: FontWeight.bold)),
                                     ),
                                   const SizedBox(width: 8),
-                                  // عدد الردود
+                                  // عدد الردود المعتمدة فقط
                                   const Icon(Icons.chat_bubble_outline_rounded, size: 13, color: Colors.blue),
                                   const SizedBox(width: 3),
-                                  Text('${post.replies.length}', style: const TextStyle(fontFamily: 'Tajawal', fontSize: 11, color: Colors.blue)),
+                                  Text('${post.replies.where((r) => r.isApproved).length}', style: const TextStyle(fontFamily: 'Tajawal', fontSize: 11, color: Colors.blue)),
                                   const SizedBox(width: 8),
                                   // عدد المشاهدات
                                   const Icon(Icons.visibility_outlined, size: 13, color: Colors.grey),

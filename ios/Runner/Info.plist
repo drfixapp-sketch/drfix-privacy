@@ -74,9 +74,5 @@
 	<string>يحتاج التطبيق للوصول إلى الميكروفون لاستخدام ميزة التشخيص الصوتي وتحويل الكلام إلى نص.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>يحتاج التطبيق لإذن التعرف على الكلام لتشغيل ميزة المساعد الصوتي في التشخيص.</string>
-	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>يحتاج التطبيق لتحديد موقعك للوصول إلى أحدث متاجر قطع الغيار والخدمات القريبة.</string>
-	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>يحتاج التطبيق لتحديد موقعك للوصول إلى خريطة الخدمات والقطع القريبة.</string>
 </dict>
 </plist>

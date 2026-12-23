@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:firebase_auth/firebase_auth.dart' as fb_auth;
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -246,11 +248,24 @@ class AuthNotifier extends StateNotifier<AuthState> {
         final googleProvider = fb_auth.GoogleAuthProvider();
         credential = await firebaseAuth.signInWithPopup(googleProvider);
       } else {
-        // ── Android / iOS: استخدام google_sign_in native flow ──
-        final GoogleSignInAccount? googleUser = await GoogleSignIn().signIn();
+        // ── Android / iOS: استخدام google_sign_in native flow مع دعم serverClientId ──
+        String? webClientId;
+        try {
+          if (dotenv.isInitialized) {
+            final rawId = dotenv.env['GOOGLE_WEB_CLIENT_ID']?.trim();
+            if (rawId != null && rawId.isNotEmpty) {
+              webClientId = rawId;
+            }
+          }
+        } catch (_) {}
+
+        final googleSignIn = GoogleSignIn(
+          serverClientId: webClientId,
+        );
+        final GoogleSignInAccount? googleUser = await googleSignIn.signIn();
         if (googleUser == null) {
-          // المستخدم أغلق شاشة الاختيار
-          state = AuthState.unauthenticated(error: 'تم إلغاء تسجيل الدخول.');
+          // المستخدم أغلق شاشة الاختيار — لا نظهر رسالة خطأ مزعجة
+          state = AuthState.unauthenticated();
           return false;
         }
         final GoogleSignInAuthentication googleAuth = await googleUser.authentication;
@@ -278,9 +293,32 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
       state = AuthState.unauthenticated(error: 'فشل استرجاع بيانات المستخدم من جوجل');
       return false;
+    } on PlatformException catch (e) {
+      debugPrint("Google sign-in PlatformException: ${e.code} | ${e.message}");
+      if (e.code == 'sign_in_canceled' || e.code == 'canceled') {
+        state = AuthState.unauthenticated();
+        return false;
+      }
+      final isConfigError = e.code == 'sign_in_failed' ||
+          (e.message?.contains('10') ?? false);
+      state = AuthState.unauthenticated(
+        error: isConfigError
+            ? 'تعذر الاتصال بخدمة Google حالياً (${e.code}). يمكنك المتابعة كضيف أو تسجيل الدخول بالبريد الإلكتروني.'
+            : 'تعذر تسجيل الدخول عبر Google (${e.code}). يرجى المحاولة لاحقاً أو المتابعة كضيف.',
+        code: e.code,
+      );
+      return false;
     } catch (e) {
       debugPrint("Google sign-in unavailable: $e");
-      state = AuthState.unauthenticated(error: 'Google sign-in not available right now. Please continue as guest.');
+      final msg = e.toString();
+      if (msg.contains('sign_in_canceled')) {
+        state = AuthState.unauthenticated();
+        return false;
+      }
+      state = AuthState.unauthenticated(
+        error: 'تعذر الاتصال بخدمة Google حالياً. يمكنك المتابعة كضيف أو بالبريد الإلكتروني.',
+        code: 'google_signin_error',
+      );
       return false;
     }
   }

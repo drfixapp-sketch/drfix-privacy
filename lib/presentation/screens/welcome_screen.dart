@@ -1,11 +1,62 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:dr_fix/main.dart'; 
+
+import 'package:dr_fix/main.dart';
+import 'package:dr_fix/presentation/providers/auth_provider.dart';
+import 'package:dr_fix/presentation/screens/comprehensive_design_screen.dart';
+import 'package:dr_fix/presentation/screens/engineering_consultations_screen.dart';
+import 'package:dr_fix/presentation/screens/engineering_projects_screen.dart';
+import 'package:dr_fix/presentation/screens/forum_screen.dart';
+import 'package:dr_fix/presentation/screens/home_screen.dart';
 import 'package:dr_fix/presentation/screens/login_screen.dart';
-import 'home_screen.dart';
-import 'forum_screen.dart'; 
-import 'device_info_screen.dart';
-import 'technician_break_screen.dart';
+import 'package:dr_fix/presentation/screens/motor_rewinding_screen.dart';
+import 'package:dr_fix/presentation/screens/technician_break_screen.dart';
+
+/// Live platform statistics model with safe offline defaults.
+class PlatformStats {
+  final String diagnosticsCount;
+  final String avgTimeMinutes;
+  final String accuracyPercent;
+
+  const PlatformStats({
+    required this.diagnosticsCount,
+    required this.avgTimeMinutes,
+    required this.accuracyPercent,
+  });
+
+  static const PlatformStats defaults = PlatformStats(
+    diagnosticsCount: '50,727',
+    avgTimeMinutes: '2.4',
+    accuracyPercent: '94%',
+  );
+}
+
+/// Lightweight Firestore provider for portal statistics with instant fallback.
+final platformStatsProvider = FutureProvider<PlatformStats>((ref) async {
+  if (Firebase.apps.isEmpty) {
+    return PlatformStats.defaults;
+  }
+  try {
+    final doc = await FirebaseFirestore.instance
+        .collection('app_stats')
+        .doc('portal')
+        .get()
+        .timeout(const Duration(seconds: 3));
+    if (!doc.exists || doc.data() == null) {
+      return PlatformStats.defaults;
+    }
+    final data = doc.data()!;
+    return PlatformStats(
+      diagnosticsCount: data['diagnosticsCount']?.toString() ?? PlatformStats.defaults.diagnosticsCount,
+      avgTimeMinutes: data['avgTimeMinutes']?.toString() ?? PlatformStats.defaults.avgTimeMinutes,
+      accuracyPercent: data['accuracyPercent']?.toString() ?? PlatformStats.defaults.accuracyPercent,
+    );
+  } catch (_) {
+    return PlatformStats.defaults;
+  }
+});
 
 class WelcomeScreen extends ConsumerStatefulWidget {
   const WelcomeScreen({Key? key}) : super(key: key);
@@ -14,23 +65,27 @@ class WelcomeScreen extends ConsumerStatefulWidget {
   ConsumerState<WelcomeScreen> createState() => _WelcomeScreenState();
 }
 
-class _WelcomeScreenState extends ConsumerState<WelcomeScreen> with SingleTickerProviderStateMixin {
-  late AnimationController _animationController;
-  late Animation<double> _fadeAnimation;
-  late Animation<double> _scaleAnimation;
+class _WelcomeScreenState extends ConsumerState<WelcomeScreen>
+    with SingleTickerProviderStateMixin {
+  static const Color _brandBlue = Color(0xFF0F75BC);
+  static const Color _brandBlueLight = Color(0xFF1988D8);
+
+  late final AnimationController _animationController;
+  late final Animation<double> _fadeAnimation;
+  late final Animation<double> _scaleAnimation;
 
   @override
   void initState() {
     super.initState();
     _animationController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1400),
+      duration: const Duration(milliseconds: 1100),
     );
     _fadeAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
       CurvedAnimation(parent: _animationController, curve: Curves.easeOut),
     );
-    _scaleAnimation = Tween<double>(begin: 0.80, end: 1.0).animate(
-      CurvedAnimation(parent: _animationController, curve: Curves.bounceOut),
+    _scaleAnimation = Tween<double>(begin: 0.85, end: 1.0).animate(
+      CurvedAnimation(parent: _animationController, curve: Curves.easeOutBack),
     );
     _animationController.forward();
   }
@@ -41,434 +96,129 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> with SingleTicker
     super.dispose();
   }
 
-  void _showLegalDisclaimer(BuildContext context, Map<String, String> txt) {
+  void _navigateTo(Widget screen) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => screen),
+    );
+  }
+
+  void _showLegalDisclaimer(BuildContext context, bool isRtl) {
+    final colorScheme = Theme.of(context).colorScheme;
     showModalBottomSheet(
       context: context,
-      backgroundColor: Colors.white,
+      backgroundColor: colorScheme.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (context) {
-        return Padding(
+      builder: (ctx) => Directionality(
+        textDirection: isRtl ? TextDirection.rtl : TextDirection.ltr,
+        child: Padding(
           padding: const EdgeInsets.all(24.0),
           child: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  txt['m_title']!,
-                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF0F75BC)),
+                Row(
+                  children: [
+                    Icon(Icons.gavel_rounded, color: colorScheme.primary, size: 22),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        isRtl
+                            ? 'شروط الاستخدام وإخلاء المسؤولية القانونية'
+                            : 'Terms of Use & Legal Disclaimer',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
+                          color: colorScheme.primary,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  txt['m_body']!,
-                  style: const TextStyle(fontSize: 12, color: Color(0xFF334155), height: 1.6),
-                  textAlign: TextAlign.justify,
+                  isRtl
+                      ? 'تطبيق Dr Fix يقدم تشخيصات هندسية وإرشادات ميكانيكية مدعومة بالذكاء الاصطناعي لأغراض مساعدة الفنيين وتسهيل الصيانة فقط. هذا التطبيق ليس بديلاً عن الفحص الفني المعتمد والمطابق لمعايير السلامة الصناعية والمصنعية، ويتحمل الفني أو المستخدم المسؤولية الكاملة عن أي عمليات فحص أو صيانة أو تركيب ميداني.'
+                      : 'Dr Fix provides AI-powered engineering diagnostics and mechanical guides for technician assistance and troubleshooting purposes only. This app is not a substitute for certified technical inspection matching official factory safety standards. The technician or user bears full responsibility for any field inspection, maintenance, or installation.',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: colorScheme.onSurfaceVariant,
+                    height: 1.6,
+                  ),
                 ),
                 const SizedBox(height: 16),
               ],
             ),
           ),
-        );
-      },
+        ),
+      ),
     );
   }
+
   @override
   Widget build(BuildContext context) {
     final localeState = ref.watch(localeProvider);
     final bool isRtl = localeState.languageCode == 'ar';
+    final authState = ref.watch(authProvider);
+    final statsAsync = ref.watch(platformStatsProvider);
+    final colorScheme = Theme.of(context).colorScheme;
 
-    final Map<String, String> txt = isRtl ? {
-      't': 'Dr Fix',
-      's': 'مساعدك الذكي لتشخيص الأعطال وإصلاحها باحترافية وبدقائق',
-      'c1': '⚙️ أنظمة صناعية',
-      'c2': '🚗 سيارات ومركبات',
-      'c3': '❄️ تكييف وتبريد',
-      'c4': '🏠 أجهزة منزلية',
-      'f_t': 'مجتمع تبادل الخبرات',
-      'f_d': 'تابع نقاشات وأعطال الورش الآن ومشاركة الفنيين',
-      'f_l': '👨‍🔧 الفنيين المتواجدين حالياً: ',
-      'f_v': '+1,497 خبير متاح',
-      'q_l': '🔥 الأكثر تداولاً ومستجدات الورش: ',
-      'q_v': 'أعطال دوائر الهيدروليك وأنظمة التكييف VRF المتطورة',
-      'f_st': '⚡ تم تسجيل 88 مشاركة وإجابة فنية جديدة اليوم',
-      'f_vw': '👁️ 3,591 عطل تم استعراضه ومناقشته اليوم',
-      'f_b': '🔥 اسأل المجتمع الآن واستكشف الأعطال',
-      's_d_l': 'عمليات تشخيص ناجحة',
-      's_d_v': '50,727',
-      's_t_l': 'متوسط وقت الحل والوصول للتشخيص',
-      's_t_v': '2.4 دقيقة',
-      's_a_l': 'دقة التوصيات الهندسية',
-      's_a_v': '94%',
-      'g_b': 'ابدأ الآن كضيف ➡️',
-      'd_l': '⚖️ شروط الاستخدام وإخلاء المسؤولية القانونية',
-      'm_title': '⚖️ إخلاء المسؤولية القانونية والسياسة',
-      'm_body': 'تطبيق Dr Fix يقدم تشخيصات هندسية وإرشادات ميكانيكية مدعومة بالـ AI لأغراض مساعدة الفنيين وتسهيل الصيانة فقط. هذا التطبيق ليس بديلاً عن الفحص الفني المعتمد والمطابق لمعايير السلامة الصناعية والمصنعية، ويتحمل الفني/المستخدم المسؤولية الكاملة والمنفردة عن أي عمليات فحص، صيانة، أو تركيب ميداني يتم تنفيذها.',
-      'p_h': '🔒 معالجة محلية 100%: لا نجمع صورك أو بصمتك الصوتية.',
-      'tr1': '✓ يعمل بالذكاء الاصطناعي',
-      'tr2': '✓ مجتمع خبراء',
-      'tr3': '✓ خصوصية كاملة',
-      'tr4': '✓ يدعم العربية والإنجليزية',
-      'login': 'تسجيل الدخول',
-      'register': 'إنشاء حساب',
-      'break_title': '☕ استراحة Dr. Fix',
-      'break_sub': 'نكت وألغاز وتحديات هندسية خفيفة',
-    } : {
-      't': 'Dr Fix',
-      's': 'Your intelligent assistant to diagnose and repair faults professionally in minutes',
-      'c1': '⚙️ Industrial Systems',
-      'c2': '🚗 Automotive',
-      'c3': '❄️ HVAC & Cooling',
-      'c4': '🏠 Home Appliances',
-      'f_t': 'Community Forum',
-      'f_d': 'Follow workshop discussions & troubleshoot with experts',
-      'f_l': '👨‍🔧 Active Technicians Live: ',
-      'f_v': '+1,497 Experts Online',
-      'q_l': 'Trending Workshop Topics: ',
-      'q_v': 'Hydraulic circuit faults & VRF advanced cooling systems',
-      'f_st': '⚡ 88 new technical posts and answers added today',
-      'f_vw': '👁️ 3,591 breakdowns reviewed and discussed today',
-      'f_b': '🔥 Ask the Community Now & Explore Faults',
-      's_d_l': 'Successful AI Diagnostics',
-      's_d_v': '50,727',
-      's_t_l': 'Average Diagnostic & Fix Time',
-      's_t_v': '2.4 min',
-      's_a_l': 'Recommendation Accuracy',
-      's_a_v': '94%',
-      'g_b': 'Start Now as Guest ➡️',
-      'd_l': '⚖️ Terms of Use & Legal Disclaimer',
-      'm_title': '⚖️ Legal Disclaimer & Policy',
-      'm_body': 'Dr Fix provides engineering diagnostics and mechanical guides powered by AI for assistance and troubleshooting purposes only. This app is not a substitute for certified technical inspection matching official factory safety standards. The technician/user bears the full and sole responsibility for any inspection, maintenance, or field operations performed.',
-      'p_h': '🔒 100% Local Processing: No server tracking.',
-      'tr1': '✓ Powered by AI',
-      'tr2': '✓ Experts Community',
-      'tr3': '✓ Full Privacy',
-      'tr4': '✓ Supports AR / EN',
-      'login': 'Log In',
-      'register': 'Create Account',
-      'break_title': '☕ Dr. Fix Lounge',
-      'break_sub': 'Jokes, riddles & technical challenges',
-    };
+    final bool hasRegisteredSession = authState.status == AuthStatus.authenticated &&
+        authState.user != null &&
+        !authState.user!.isGuest;
+    final String userDisplayName = (authState.user?.displayName?.trim().isNotEmpty ?? false)
+        ? authState.user!.displayName!.trim()
+        : (authState.user?.email ?? (isRtl ? 'حسابي' : 'My Account'));
+
+    final PlatformStats stats = statsAsync.valueOrNull ?? PlatformStats.defaults;
 
     return Directionality(
       textDirection: isRtl ? TextDirection.rtl : TextDirection.ltr,
       child: Scaffold(
         backgroundColor: const Color(0xFFF8FAFC),
         body: SafeArea(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 16.0),
-            child: Center(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 18.0, vertical: 16.0),
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 450),
+                constraints: const BoxConstraints(maxWidth: 680),
                 child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    FadeTransition(
-                      opacity: _fadeAnimation,
-                      child: ScaleTransition(
-                        scale: _scaleAnimation,
-                        child: Column(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(20),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF0F75BC).withOpacity(0.08),
-                                shape: BoxShape.circle,
-                                border: Border.all(color: const Color(0xFF0F75BC).withOpacity(0.2), width: 2),
-                              ),
-                              child: const Icon(
-                                Icons.engineering_rounded,
-                                size: 56,
-                                color: Color(0xFF0F75BC),
-                              ),
-                            ),
-                            const SizedBox(height: 16),
-                            Text(
-                              txt['t']!,
-                              style: const TextStyle(fontSize: 42, fontWeight: FontWeight.w900, color: Color(0xFF0F75BC), letterSpacing: 1.2),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      txt['s']!,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(fontSize: 13, color: Color(0xFF475569), fontWeight: FontWeight.w600, height: 1.4),
-                    ),
-                    const SizedBox(height: 24),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      alignment: WrapAlignment.center,
-                      children: [
-                        _buildInteractiveCategoryChip(context, txt['c1']!),
-                        _buildInteractiveCategoryChip(context, txt['c2']!),
-                        _buildInteractiveCategoryChip(context, txt['c3']!),
-                        _buildInteractiveCategoryChip(context, txt['c4']!),
-                      ],
-                    ),
-                    const SizedBox(height: 28),
-                    _buildHoverCard(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(txt['f_t']!, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Color(0xFF1E293B))),
-                                    Text(txt['f_d']!, style: const TextStyle(fontSize: 10, color: Color(0xFF94A3B8))),
-                                  ],
-                                ),
-                              ),
-                              const Icon(Icons.forum_rounded, color: Colors.orange, size: 22),
-                            ],
-                          ),
-                          const Divider(height: 20, color: Color(0xFFF1F5F9)),
-                          RichText(
-                            text: TextSpan(
-                              style: const TextStyle(fontSize: 11, color: Color(0xFF475569)),
-                              children: [
-                                TextSpan(text: txt['f_l']!),
-                                TextSpan(text: txt['f_v']!, style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF0F75BC))),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          Text(txt['f_st']!, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.green)),
-                          const SizedBox(height: 6),
-                          Text(txt['f_vw']!, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: Color(0xFF64748B))),
-                          const SizedBox(height: 8),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(txt['q_l']!, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF475569)),),
-                              const SizedBox(height: 2),
-                              Text(txt['q_v']!, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.orange.shade800)),
-                            ],
-                          ),
-                          const SizedBox(height: 16),
-                          InkWell(
-                            onTap: () {
-                              Navigator.push(context, MaterialPageRoute(builder: (context) => const ForumScreen()));
-                            },
-                            borderRadius: BorderRadius.circular(8),
-                            child: Container(
-                              width: double.infinity,
-                              height: 42,
-                              decoration: BoxDecoration(
-                                color: Colors.orange.withOpacity(0.12),
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(color: Colors.orange.withOpacity(0.3), width: 1),
-                              ),
-                              alignment: Alignment.center,
-                              child: Text(txt['f_b']!, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.orange)),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                                        const SizedBox(height: 24),
-                    
-                    SizedBox(
-                      width: double.infinity,
-                      height: 48,
-                      child: ElevatedButton(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF0F75BC),
-                          foregroundColor: Colors.white,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                          elevation: 0,
-                        ),
-                        onPressed: () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (context) => const HomeScreen(),
-                            ),
-                          );
-                        },
-                        child: Text(txt['g_b']!, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
-                      ),
-                    ),
-                    
-                    const SizedBox(height: 14),
-
-                    // 2️⃣ صف زري "تسجيل الدخول" و "إنشاء حساب" (مطابقة تماماً لزر الضيف وبلون احترافي آخر)
-                    SizedBox(
-                      width: double.infinity,
-                      child: Row(
-                        children: [
-                          
-                          // أ. زر تسجيل الدخول (بلون أزرق داكن فخم ومتناسق)
-                          Expanded(
-                            child: SizedBox(
-                              height: 44,
-                              child: ElevatedButton(
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: const Color(0xFF1E293B), // رمادي داكن فخم (Slate-800) متناسق للويب
-                                  foregroundColor: Colors.white,
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                                  elevation: 0,
-                                ),
-                                onPressed: () {
-                                  Navigator.push(
-                                    context,
-                                    MaterialPageRoute(
-                                      builder: (context) => const LoginScreen(isSignUp: false),
-                                    ),
-                                  );
-                                },
-                                child: Text(
-                                  txt['login']!,
-                                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, fontFamily: 'Tajawal'),
-                                ),
-                              ),
-                            ),
-                          ),
-                          
-                          const SizedBox(width: 12), // مسافة تفصل أفقياً بين الزرين لمنع التداخل البصري
-                          
-                          // ب. زر إنشاء حساب جديد (بلون مائل للرمادي الفني والأنيق)
-                          Expanded(
-                            child: SizedBox(
-                              height: 44,
-                              child: ElevatedButton(
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: const Color(0xFF475569), // تدرج مئوي احترافي معتمد (Slate-600)
-                                  foregroundColor: Colors.white,
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                                  elevation: 0,
-                                ),
-                                onPressed: () {
-                                  Navigator.push(
-                                    context,
-                                    MaterialPageRoute(
-                                      builder: (context) => const LoginScreen(isSignUp: true),
-                                    ),
-                                  );
-                                },
-                                child: Text(
-                                  txt['register']!,
-                                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, fontFamily: 'Tajawal'),
-                                ),
-                              ),
-                            ),
-                          ),
-                          
-                        ],
-                      ),
-                    ),
-                    
-                    const SizedBox(height: 14),
-
-                    // ☕ بطاقة زر "استراحة الفني" الدافئة الخفيفة
-                    InkWell(
-                      onTap: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (context) => const TechnicianBreakScreen(),
-                          ),
-                        );
-                      },
-                      borderRadius: BorderRadius.circular(10),
-                      child: Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFFFF7ED),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: const Color(0xFFF59E0B).withOpacity(0.3), width: 1),
-                        ),
-                        child: Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(8),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFF59E0B).withOpacity(0.15),
-                                shape: BoxShape.circle,
-                              ),
-                              child: const Icon(Icons.local_cafe_rounded, color: Color(0xFFD97706), size: 20),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    txt['break_title']!,
-                                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFFB45309)),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    txt['break_sub']!,
-                                    style: const TextStyle(fontSize: 10, color: Color(0xFF78350F)),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const Icon(Icons.arrow_forward_ios_rounded, size: 12, color: Color(0xFFD97706)),
-                          ],
-                        ),
-                      ),
-                    ),
-                    
+                    // 1. الهوية العلوية
+                    _buildBrandHeader(isRtl, colorScheme),
                     const SizedBox(height: 20),
-                    
-                    // 3️⃣ بطاقة الإحصائيات الفنية المستقرة والمعتمدة
-                    _buildHoverCard(
-                      child: Column(
-                        children: [
-                          _buildPremiumStatRow(txt['s_d_v']!, txt['s_d_l']!, Colors.green),
-                          const Divider(height: 16, color: Color(0xFFF1F5F9)),
-                          _buildPremiumStatRow(txt['s_t_v']!, txt['s_t_l']!, Colors.blue),
-                          const Divider(height: 16, color: Color(0xFFF1F5F9)),
-                          _buildPremiumStatRow(txt['s_a_v']!, txt['s_a_l']!, Colors.indigo),
-                        ],
-                      ),
+
+                    // 2. بطاقة المسار الأساسي (عرض كامل في الأعلى)
+                    _buildPrimaryDiagnosticCard(isRtl, colorScheme),
+                    const SizedBox(height: 16),
+
+                    // 3. شبكة المسارات الأربعة الإضافية (2×2 متجاوبة)
+                    _buildSecondaryTracksGrid(isRtl, colorScheme),
+                    const SizedBox(height: 16),
+
+                    // 4. بطاقتا المجتمع والاستراحة في صف أفقي مدمج ومتجاوب
+                    _buildCommunityAndLoungeRow(isRtl, colorScheme),
+                    const SizedBox(height: 16),
+
+                    // 5. شريط الإحصائيات الموحد
+                    _buildUnifiedStatsBar(isRtl, colorScheme, stats),
+                    const SizedBox(height: 20),
+
+                    // 6. أزرار الدخول (اختصار الجلسة المسجلة + المتابعة كضيف + الدخول/التسجيل)
+                    _buildAuthActions(
+                      isRtl: isRtl,
+                      colorScheme: colorScheme,
+                      hasRegisteredSession: hasRegisteredSession,
+                      userDisplayName: userDisplayName,
                     ),
-                    
-                    const SizedBox(height: 24),
-                    
-                    // 4️⃣ عبارات وبطاقات الموثوقية والأمان
-                    Wrap(
-                      spacing: 12,
-                      runSpacing: 8,
-                      alignment: WrapAlignment.center,
-                      children: [
-                        _buildTrustBullet(txt['tr1']!),
-                        _buildTrustBullet(txt['tr2']!),
-                        _buildTrustBullet(txt['tr3']!),
-                        _buildTrustBullet(txt['tr4']!),
-                      ],
-                    ),
-                    
-                    const SizedBox(height: 24),
-                    
-                    // 5️⃣ زر إخلاء المسؤولية القانونية
-                    TextButton(
-                      onPressed: () => _showLegalDisclaimer(context, txt),
-                      child: Text(
-                        txt['d_l']!,
-                        style: const TextStyle(fontSize: 11, color: Color(0xFF64748B), decoration: TextDecoration.underline),
-                      ),
-                    ),
-                    
-                    // 6️⃣ زر تبديل لغة التطبيق المعتمد على الـ localeProvider المشترك
-                    TextButton.icon(
-                      onPressed: () {
-                        ref.read(localeProvider.notifier).state = localeState.languageCode == 'ar' ? const Locale('en') : const Locale('ar');
-                      },
-                      icon: const Icon(Icons.translate_rounded, size: 16, color: Color(0xFF94A3B8)),
-                      label: Text(isRtl ? 'English' : 'العربية', style: const TextStyle(fontSize: 12, color: Color(0xFF64748B), fontWeight: FontWeight.bold)),
-                    ),
+                    const SizedBox(height: 18),
+
+                    // 7. التذييل (إخلاء المسؤولية + تبديل اللغة)
+                    _buildFooter(isRtl, colorScheme),
                   ],
                 ),
               ),
@@ -479,94 +229,842 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> with SingleTicker
     );
   }
 
-  Widget _buildInteractiveCategoryChip(BuildContext context, String label) {
-    return InkWell(
-      onTap: () {
-        final String cleanName = label.replaceAll(RegExp(r'[^\w\s\u0600-\u06FF]'), '').trim();
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (context) => DeviceInfoScreen(categoryName: cleanName),
-          ),
-        );
-      },
-      borderRadius: BorderRadius.circular(20),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: const Color(0xFFE2E8F0), width: 1),
+  Widget _buildGradientPrimaryButton({
+    required VoidCallback onPressed,
+    required IconData icon,
+    required String label,
+    double height = 48,
+    double fontSize = 14,
+  }) {
+    final borderRadius = BorderRadius.circular(10);
+    return Container(
+      width: double.infinity,
+      height: height,
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [_brandBlue, _brandBlueLight],
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
         ),
-        child: Text(
-          label,
-          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF475569)),
+        borderRadius: borderRadius,
+        boxShadow: [
+          BoxShadow(
+            color: _brandBlue.withValues(alpha: 0.22),
+            blurRadius: 8,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: borderRadius,
+        child: InkWell(
+          onTap: onPressed,
+          borderRadius: borderRadius,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: 19, color: Colors.white),
+              const SizedBox(width: 8),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: fontSize,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.white,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildHoverCard({required Widget child}) {
-    return ValueNotifier<bool>(false).build((context, isHovered) {
-      return MouseRegion(
-        onEnter: (_) => isHovered.value = true,
-        onExit: (_) => isHovered.value = false,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          width: double.infinity,
-          padding: const EdgeInsets.all(16.0),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: isHovered.value ? const Color(0xFF0F75BC).withOpacity(0.5) : const Color(0xFFE2E8F0),
-              width: 1,
+  Widget _buildBrandHeader(bool isRtl, ColorScheme colorScheme) {
+    return FadeTransition(
+      opacity: _fadeAnimation,
+      child: ScaleTransition(
+        scale: _scaleAnimation,
+        child: Column(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: _brandBlue.withValues(alpha: 0.10),
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: _brandBlue.withValues(alpha: 0.25),
+                  width: 2,
+                ),
+              ),
+              child: const Icon(
+                Icons.engineering_rounded,
+                size: 46,
+                color: _brandBlue,
+              ),
             ),
-            boxShadow: [
-              BoxShadow(
-                color: isHovered.value ? Colors.black.withOpacity(0.04) : Colors.black.withOpacity(0.01),
-                blurRadius: isHovered.value ? 12 : 6,
-                offset: isHovered.value ? const Offset(0, 4) : const Offset(0, 2),
-              )
-            ],
-          ),
-          child: child,
+            const SizedBox(height: 12),
+            Text(
+              isRtl
+                  ? 'Dr Fix - منصتك الهندسية المتكاملة'
+                  : 'Dr Fix - Your Integrated Engineering Platform',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.w900,
+                color: _brandBlue,
+                height: 1.25,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              isRtl
+                  ? 'بوابة ذكية تجمع تشخيص الأعطال، الورش التخصصية، التصميم، والمشاريع في مكان واحد'
+                  : 'A smart gateway uniting fault diagnostics, specialized workshops, design, and engineering projects',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 12.5,
+                color: Color(0xFF475569),
+                fontWeight: FontWeight.w600,
+                height: 1.45,
+              ),
+            ),
+          ],
         ),
-      );
-    });
+      ),
+    );
   }
 
-  Widget _buildPremiumStatRow(String value, String label, Color accentColor) {
-    return Row(
-      children: [
-        Text(
-          value,
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: accentColor),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Text(
-            label,
-            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF64748B)),
+  Widget _buildPrimaryDiagnosticCard(bool isRtl, ColorScheme colorScheme) {
+    return _InteractivePortalCard(
+      accentColor: _brandBlue,
+      backgroundColor: Colors.white,
+      borderColor: _brandBlue.withValues(alpha: 0.25),
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(11),
+                decoration: BoxDecoration(
+                  color: _brandBlue.withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: const Icon(
+                  Icons.build_circle_rounded,
+                  color: _brandBlue,
+                  size: 30,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            isRtl
+                                ? '1. الصيانة والتشخيص'
+                                : '1. Maintenance & Diagnostics',
+                            textAlign: TextAlign.start,
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xFF0F172A),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        _StatusBadge(
+                          label: isRtl ? 'متاح الآن' : 'Available Now',
+                          color: const Color(0xFF047857),
+                          backgroundColor: const Color(0xFFD1FAE5),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      isRtl
+                          ? 'تشخيص الأعطال بالذكاء الاصطناعي والصور والصوت مع تقارير فنية وإرشادات سلامة معتمدة.'
+                          : 'AI-powered fault diagnostics via text, images, and voice with technical reports and safety alerts.',
+                      textAlign: TextAlign.start,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Color(0xFF475569),
+                        height: 1.45,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
+          const SizedBox(height: 14),
+          _buildGradientPrimaryButton(
+            onPressed: () => _navigateTo(const HomeScreen()),
+            icon: Icons.play_arrow_rounded,
+            label: isRtl ? 'ابدأ التشخيص' : 'Start Diagnostics',
+            height: 46,
+            fontSize: 14,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSecondaryTracksGrid(bool isRtl, ColorScheme colorScheme) {
+    final cards = [
+      _TrackCardData(
+        title: isRtl ? '2. ورشة لف المحركات' : '2. Motor Rewinding Workshop',
+        subtitle: isRtl
+            ? 'حسابات اللف، الأقطاب، وبيانات الموتورات الكهربائية.'
+            : 'Winding calculations, poles, and electric motor specs.',
+        badgeLabel: isRtl ? 'متاح الآن' : 'Available Now',
+        badgeColor: const Color(0xFF047857),
+        badgeBg: const Color(0xFFD1FAE5),
+        buttonLabel: isRtl ? 'افتح الورشة الآن' : 'Open Workshop',
+        icon: Icons.settings_suggest_rounded,
+        accentColor: const Color(0xFF0284C7),
+        onPressed: () => _navigateTo(const MotorRewindingScreen()),
+      ),
+      _TrackCardData(
+        title: isRtl ? '3. التصميم الهندسي الشامل' : '3. Engineering Design',
+        subtitle: isRtl
+            ? 'مخططات، مواصفات، ومراجعة التصميمات الفنية.'
+            : 'Schematics, specifications, and technical design review.',
+        badgeLabel: isRtl ? 'متاح الآن' : 'Available Now',
+        badgeColor: const Color(0xFF047857),
+        badgeBg: const Color(0xFFD1FAE5),
+        buttonLabel: isRtl ? 'افتح الاستوديو الآن' : 'Open Design Studio',
+        icon: Icons.architecture_rounded,
+        accentColor: const Color(0xFF7C3AED),
+        onPressed: () => _navigateTo(const ComprehensiveDesignScreen()),
+      ),
+      _TrackCardData(
+        title: isRtl ? '4. المشاريع الهندسية' : '4. Engineering Projects',
+        subtitle: isRtl
+            ? 'تخطيط، جداول كميات، ومتابعة تنفيذ المشاريع.'
+            : 'Planning, BOQ estimation, and project execution.',
+        badgeLabel: isRtl ? 'متاح الآن' : 'Available Now',
+        badgeColor: const Color(0xFF047857),
+        badgeBg: const Color(0xFFD1FAE5),
+        buttonLabel: isRtl ? 'افتح المشاريع الآن' : 'Open Projects',
+        icon: Icons.precision_manufacturing_rounded,
+        accentColor: const Color(0xFF4F46E5),
+        onPressed: () => _navigateTo(const EngineeringProjectsScreen()),
+      ),
+      _TrackCardData(
+        title: isRtl ? '5. الاستشارات الهندسية' : '5. Engineering Consultations',
+        subtitle: isRtl
+            ? 'استشارات هندسية مجانية وتطوع الخبراء لمساعدتك.'
+            : 'Free engineering consultations & volunteer experts.',
+        badgeLabel: isRtl ? 'متاح الآن' : 'Available Now',
+        badgeColor: const Color(0xFF047857),
+        badgeBg: const Color(0xFFD1FAE5),
+        buttonLabel: isRtl ? 'اطلب استشارة / تطوع' : 'Consult / Volunteer',
+        icon: Icons.support_agent_rounded,
+        accentColor: const Color(0xFF059669),
+        onPressed: () => _navigateTo(const EngineeringConsultationsScreen()),
+      ),
+    ];
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 340) {
+          return Column(
+            children: [
+              for (int i = 0; i < cards.length; i++) ...[
+                _buildTrackGridCard(cards[i], colorScheme),
+                if (i < cards.length - 1) const SizedBox(height: 12),
+              ],
+            ],
+          );
+        }
+
+        return Column(
+          children: [
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(child: _buildTrackGridCard(cards[0], colorScheme)),
+                  const SizedBox(width: 12),
+                  Expanded(child: _buildTrackGridCard(cards[1], colorScheme)),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(child: _buildTrackGridCard(cards[2], colorScheme)),
+                  const SizedBox(width: 12),
+                  Expanded(child: _buildTrackGridCard(cards[3], colorScheme)),
+                ],
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildTrackGridCard(_TrackCardData data, ColorScheme colorScheme) {
+    return _InteractivePortalCard(
+      accentColor: data.accentColor,
+      backgroundColor: Colors.white,
+      borderColor: const Color(0xFFE2E8F0),
+      padding: const EdgeInsets.all(14),
+      onTap: data.onPressed,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: data.accentColor.withOpacity(0.10),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(data.icon, color: data.accentColor, size: 22),
+              ),
+              _StatusBadge(
+                label: data.badgeLabel,
+                color: data.badgeColor,
+                backgroundColor: data.badgeBg,
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            data.title,
+            style: const TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.bold,
+              color: Color(0xFF1E293B),
+              height: 1.3,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Expanded(
+            child: Text(
+              data.subtitle,
+              style: const TextStyle(
+                fontSize: 11,
+                color: Color(0xFF64748B),
+                height: 1.4,
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity,
+            height: 36,
+            child: OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: _brandBlue,
+                side: BorderSide(color: _brandBlue.withValues(alpha: 0.35)),
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ),
+              onPressed: data.onPressed,
+              child: Text(
+                data.buttonLabel,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCommunityAndLoungeRow(bool isRtl, ColorScheme colorScheme) {
+    final forumCard = _InteractivePortalCard(
+      accentColor: Colors.orange,
+      backgroundColor: Colors.white,
+      borderColor: Colors.orange.withOpacity(0.28),
+      padding: const EdgeInsets.all(14),
+      onTap: () => _navigateTo(const ForumScreen()),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(9),
+                    decoration: BoxDecoration(
+                      color: Colors.orange.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(Icons.forum_rounded, color: Colors.orange, size: 22),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          isRtl ? 'مجتمع Dr. Fix' : 'Dr. Fix Community',
+                          textAlign: TextAlign.start,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.bold,
+                            color: Color(0xFF1E293B),
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          isRtl ? 'نقاشات وخبرات الفنيين' : 'Experts & Q&A Forum',
+                          textAlign: TextAlign.start,
+                          style: const TextStyle(fontSize: 10.5, color: Color(0xFF64748B)),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(
+                    isRtl ? Icons.arrow_back_ios_new_rounded : Icons.arrow_forward_ios_rounded,
+                    size: 13,
+                    color: Colors.orange,
+                  ),
+                ],
+              ),
+            );
+
+    final loungeCard = _InteractivePortalCard(
+      accentColor: const Color(0xFFD97706),
+      backgroundColor: const Color(0xFFFFF7ED),
+      borderColor: const Color(0xFFF59E0B).withValues(alpha: 0.32),
+      padding: const EdgeInsets.all(14),
+      onTap: () => _navigateTo(const TechnicianBreakScreen()),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(9),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF59E0B).withValues(alpha: 0.16),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: const Icon(
+              Icons.local_cafe_rounded,
+              color: Color(0xFFD97706),
+              size: 22,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  isRtl ? 'استراحة Dr. Fix' : 'Dr. Fix Lounge',
+                  textAlign: TextAlign.start,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFFB45309),
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  isRtl ? 'ألغاز وتحديات هندسية' : 'Riddles & Tech Break',
+                  textAlign: TextAlign.start,
+                  style: const TextStyle(fontSize: 10.5, color: Color(0xFF78350F)),
+                ),
+              ],
+            ),
+          ),
+          Icon(
+            isRtl ? Icons.arrow_back_ios_new_rounded : Icons.arrow_forward_ios_rounded,
+            size: 13,
+            color: const Color(0xFFD97706),
+          ),
+        ],
+      ),
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 340) {
+          return Column(
+            children: [
+              forumCard,
+              const SizedBox(height: 10),
+              loungeCard,
+            ],
+          );
+        }
+        return IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: forumCard),
+              const SizedBox(width: 12),
+              Expanded(child: loungeCard),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildUnifiedStatsBar(
+    bool isRtl,
+    ColorScheme colorScheme,
+    PlatformStats stats,
+  ) {
+    final avgTimeLabel = isRtl
+        ? '${stats.avgTimeMinutes} دقيقة'
+        : '${stats.avgTimeMinutes} min';
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: IntrinsicHeight(
+        child: Row(
+          children: [
+            Expanded(
+              child: _StatColumn(
+                value: stats.diagnosticsCount,
+                label: isRtl ? 'عملية تشخيص' : 'Diagnostics',
+                color: const Color(0xFF059669),
+              ),
+            ),
+            const VerticalDivider(width: 16, thickness: 1, color: Color(0xFFF1F5F9)),
+            Expanded(
+              child: _StatColumn(
+                value: avgTimeLabel,
+                label: isRtl ? 'متوسط وقت التشخيص' : 'Avg. Fix Time',
+                color: _brandBlue,
+              ),
+            ),
+            const VerticalDivider(width: 16, thickness: 1, color: Color(0xFFF1F5F9)),
+            Expanded(
+              child: _StatColumn(
+                value: stats.accuracyPercent,
+                label: isRtl ? 'دقة التشخيص' : 'Accuracy',
+                color: const Color(0xFF4F46E5),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAuthActions({
+    required bool isRtl,
+    required ColorScheme colorScheme,
+    required bool hasRegisteredSession,
+    required String userDisplayName,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (hasRegisteredSession) ...[
+          SizedBox(
+            height: 48,
+            child: ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF059669),
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              onPressed: () => _navigateTo(const HomeScreen()),
+              icon: const Icon(Icons.verified_user_rounded, size: 19),
+              label: Text(
+                isRtl
+                    ? 'المتابعة باسم $userDisplayName'
+                    : 'Continue as $userDisplayName',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+        ],
+        _buildGradientPrimaryButton(
+          onPressed: () => _navigateTo(const HomeScreen()),
+          icon: isRtl ? Icons.arrow_back_rounded : Icons.arrow_forward_rounded,
+          label: isRtl ? 'المتابعة كضيف' : 'Continue as Guest',
+          height: 50,
+          fontSize: 14.5,
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(
+              child: SizedBox(
+                height: 44,
+                child: ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF1E293B),
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  onPressed: () => _navigateTo(const LoginScreen(isSignUp: false)),
+                  child: Text(
+                    isRtl ? 'الدخول إلى حسابي' : 'Log In to My Account',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: SizedBox(
+                height: 44,
+                child: ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF475569),
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  onPressed: () => _navigateTo(const LoginScreen(isSignUp: true)),
+                  child: Text(
+                    isRtl ? 'إنشاء حساب' : 'Create Account',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
       ],
     );
   }
 
-  Widget _buildTrustBullet(String text) {
-    return Text(
-      text,
-      style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF0F75BC)),
+  Widget _buildFooter(bool isRtl, ColorScheme colorScheme) {
+    return Column(
+      children: [
+        TextButton(
+          onPressed: () => _showLegalDisclaimer(context, isRtl),
+          child: Text(
+            isRtl
+                ? '⚖️ شروط الاستخدام وإخلاء المسؤولية'
+                : '⚖️ Terms of Use & Legal Disclaimer',
+            style: const TextStyle(
+              fontSize: 11.5,
+              color: Color(0xFF64748B),
+              decoration: TextDecoration.underline,
+            ),
+          ),
+        ),
+        TextButton.icon(
+          onPressed: () {
+            ref.read(localeProvider.notifier).state =
+                isRtl ? const Locale('en') : const Locale('ar');
+          },
+          icon: const Icon(
+            Icons.translate_rounded,
+            size: 16,
+            color: _brandBlue,
+          ),
+          label: Text(
+            isRtl ? 'English' : 'العربية',
+            style: const TextStyle(
+              fontSize: 12.5,
+              color: _brandBlue,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
 
-extension _ValueNotifierExtension on ValueNotifier<bool> {
-  Widget build(Widget Function(BuildContext context, ValueNotifier<bool> value) builder) {
-    return ValueListenableBuilder<bool>(
-      valueListenable: this,
-      builder: (context, value, _) => builder(context, this),
+class _TrackCardData {
+  final String title;
+  final String subtitle;
+  final String badgeLabel;
+  final Color badgeColor;
+  final Color badgeBg;
+  final String buttonLabel;
+  final IconData icon;
+  final Color accentColor;
+  final VoidCallback onPressed;
+
+  const _TrackCardData({
+    required this.title,
+    required this.subtitle,
+    required this.badgeLabel,
+    required this.badgeColor,
+    required this.badgeBg,
+    required this.buttonLabel,
+    required this.icon,
+    required this.accentColor,
+    required this.onPressed,
+  });
+}
+
+class _StatusBadge extends StatelessWidget {
+  final String label;
+  final Color color;
+  final Color backgroundColor;
+
+  const _StatusBadge({
+    required this.label,
+    required this.color,
+    required this.backgroundColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: backgroundColor,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.bold,
+          color: color,
+        ),
+      ),
+    );
+  }
+}
+
+class _StatColumn extends StatelessWidget {
+  final String value;
+  final String label;
+  final Color color;
+
+  const _StatColumn({
+    required this.value,
+    required this.label,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Text(
+          value,
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w900,
+            color: color,
+          ),
+        ),
+        const SizedBox(height: 3),
+        Text(
+          label,
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+            fontSize: 10.5,
+            fontWeight: FontWeight.w600,
+            color: Color(0xFF64748B),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Stateful hover/tap card replacing inline ValueNotifier creation.
+class _InteractivePortalCard extends StatefulWidget {
+  final Widget child;
+  final Color accentColor;
+  final Color backgroundColor;
+  final Color borderColor;
+  final EdgeInsetsGeometry padding;
+  final VoidCallback? onTap;
+
+  const _InteractivePortalCard({
+    required this.child,
+    required this.accentColor,
+    required this.backgroundColor,
+    required this.borderColor,
+    required this.padding,
+    this.onTap,
+  });
+
+  @override
+  State<_InteractivePortalCard> createState() => _InteractivePortalCardState();
+}
+
+class _InteractivePortalCardState extends State<_InteractivePortalCard> {
+  bool _isHovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final borderRadius = BorderRadius.circular(14);
+    return MouseRegion(
+      onEnter: (_) => setState(() => _isHovered = true),
+      onExit: (_) => setState(() => _isHovered = false),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        decoration: BoxDecoration(
+          color: widget.backgroundColor,
+          borderRadius: borderRadius,
+          border: Border.all(
+            color: _isHovered
+                ? widget.accentColor.withOpacity(0.55)
+                : widget.borderColor,
+            width: 1.2,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: _isHovered
+                  ? widget.accentColor.withOpacity(0.08)
+                  : Colors.black.withOpacity(0.02),
+              blurRadius: _isHovered ? 12 : 6,
+              offset: Offset(0, _isHovered ? 4 : 2),
+            ),
+          ],
+        ),
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: borderRadius,
+          child: InkWell(
+            onTap: widget.onTap,
+            borderRadius: borderRadius,
+            child: Padding(
+              padding: widget.padding,
+              child: widget.child,
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

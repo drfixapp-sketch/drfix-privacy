@@ -19,6 +19,9 @@ class LoginScreen extends ConsumerStatefulWidget {
 
 class _LoginScreenState extends ConsumerState<LoginScreen>
     with SingleTickerProviderStateMixin {
+  static const Color _brandBlue = Color(0xFF0F75BC);
+  static const Color _brandBlueLight = Color(0xFF1988D8);
+
   final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
   final _emailController = TextEditingController();
@@ -108,11 +111,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
               Expanded(
                 child: Text(
                   title,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.bold,
-                    color: Color(0xFF1E293B),
-                    fontFamily: 'Cairo',
+                    color: const Color(0xFF1E293B),
+                    fontFamily: isArabic ? 'Tajawal' : null,
                   ),
                 ),
               ),
@@ -120,11 +123,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
           ),
           content: Text(
             message,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 14,
-              color: Color(0xFF475569),
+              color: const Color(0xFF475569),
               height: 1.5,
-              fontFamily: 'Cairo',
+              fontFamily: isArabic ? 'Tajawal' : null,
             ),
           ),
           actions: [
@@ -135,7 +138,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                   onAction();
                 },
                 style: TextButton.styleFrom(
-                  backgroundColor: const Color(0xFFEFF6FF),
+                  backgroundColor: _brandBlue.withValues(alpha: 0.10),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(10),
                   ),
@@ -143,10 +146,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                 ),
                 child: Text(
                   actionLabel,
-                  style: const TextStyle(
-                    color: Color(0xFF2563EB),
+                  style: TextStyle(
+                    color: _brandBlue,
                     fontWeight: FontWeight.bold,
-                    fontFamily: 'Cairo',
+                    fontFamily: isArabic ? 'Tajawal' : null,
                   ),
                 ),
               ),
@@ -160,10 +163,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
               ),
               child: Text(
                 isArabic ? 'حسناً' : 'OK',
-                style: const TextStyle(
-                  color: Color(0xFF64748B),
+                style: TextStyle(
+                  color: const Color(0xFF64748B),
                   fontWeight: FontWeight.bold,
-                  fontFamily: 'Cairo',
+                  fontFamily: isArabic ? 'Tajawal' : null,
                 ),
               ),
             ),
@@ -344,7 +347,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         );
       } else if (next.errorMessage != null && next.errorMessage != previous?.errorMessage) {
         _userInitiatedAction = false;
-        final errorMsg = next.errorMessage!;
+        String errorMsg = next.errorMessage!;
+        if (!isArabic && (next.errorCode == 'sign_in_failed' || next.errorCode == 'google_signin_error')) {
+          errorMsg = 'Google Sign-In is currently unavailable (${next.errorCode}). Please continue as Guest or sign in with Email.';
+        }
         final isEmailInUse = errorMsg.contains('مسجل بالفعل') ||
             errorMsg.toLowerCase().contains('already in use') ||
             errorMsg.contains('email-already-in-use');
@@ -371,17 +377,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     return Directionality(
       textDirection: isRtl ? TextDirection.rtl : TextDirection.ltr,
       child: Scaffold(
-        backgroundColor: const Color(0xFFF1F5F9),
+        backgroundColor: const Color(0xFFF8FAFC),
         body: Container(
           width: double.infinity,
           height: double.infinity,
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [Color(0xFFF1F5F9), Color(0xFFE2E8F0)],
-            ),
-          ),
+          color: const Color(0xFFF8FAFC),
           child: Stack(
             children: [
               Positioned(
@@ -390,7 +390,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                 right: isRtl ? 16 : null,
                 child: SafeArea(
                   child: IconButton(
-                    icon: const Icon(Icons.arrow_back_ios_new, color: Color(0xFF1E293B)),
+                    icon: const Icon(Icons.arrow_back_ios_new, color: _brandBlue),
                     onPressed: () {
                       if (Navigator.of(context).canPop()) {
                         Navigator.of(context).pop();
@@ -407,9 +407,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
               SafeArea(
                 child: Center(
                   child: SingleChildScrollView(
-                    padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 10.0),
+                    padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 14.0),
                     child: Container(
-                      constraints: const BoxConstraints(maxWidth: 460),
+                      constraints: const BoxConstraints(maxWidth: 520),
                       child: FadeTransition(
                         opacity: _fadeAnimation,
                         child: AnimatedBuilder(
@@ -426,15 +426,19 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                             children: [
                               Center(
                                 child: Container(
-                                  width: 54,
-                                  height: 54,
+                                  width: 60,
+                                  height: 60,
                                   decoration: BoxDecoration(
-                                    color: Colors.white,
-                                    borderRadius: BorderRadius.circular(14),
+                                    gradient: const LinearGradient(
+                                      colors: [_brandBlue, _brandBlueLight],
+                                      begin: Alignment.topLeft,
+                                      end: Alignment.bottomRight,
+                                    ),
+                                    borderRadius: BorderRadius.circular(16),
                                     boxShadow: [
                                       BoxShadow(
-                                        color: Colors.black.withOpacity(0.08),
-                                        blurRadius: 10,
+                                        color: _brandBlue.withValues(alpha: 0.25),
+                                        blurRadius: 12,
                                         offset: const Offset(0, 4),
                                       ),
                                     ],
@@ -442,118 +446,114 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                                   child: const Icon(
                                     Icons.engineering_rounded,
                                     size: 32,
-                                    color: Color(0xFF0F172A),
+                                    color: Colors.white,
                                   ),
                                 ),
                               ),
-                              const SizedBox(height: 8),
+                              const SizedBox(height: 10),
                               Text(
                                 _isSignUp
                                     ? (isArabic ? 'إنشاء حساب فني جديد' : 'Create Technician Account')
                                     : (isArabic ? 'بوابة تسجيل الدخول' : 'Sign In Portal'),
                                 textAlign: TextAlign.center,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 20,
-                                  fontWeight: FontWeight.bold,
-                                  color: Color(0xFF0F172A),
-                                  fontFamily: 'Cairo',
+                                  fontWeight: FontWeight.w800,
+                                  color: _brandBlue,
+                                  fontFamily: isArabic ? 'Tajawal' : null,
                                 ),
                               ),
-                              const SizedBox(height: 12),
-                              Card(
-                                elevation: 4,
-                                shadowColor: Colors.black.withOpacity(0.08),
-                                shape: RoundedRectangleBorder(
+                              const SizedBox(height: 14),
+                              Container(
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
                                   borderRadius: BorderRadius.circular(20),
+                                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Colors.black.withValues(alpha: 0.03),
+                                      blurRadius: 14,
+                                      offset: const Offset(0, 4),
+                                    ),
+                                  ],
                                 ),
-                                child: Container(
-                                  decoration: BoxDecoration(
-                                    color: Colors.white,
-                                    borderRadius: BorderRadius.circular(20),
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: Colors.black.withOpacity(0.04),
-                                        blurRadius: 16,
-                                        offset: const Offset(0, 4),
+                                padding: const EdgeInsets.all(18.0),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: [
+                                    Container(
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFF8FAFC),
+                                        borderRadius: BorderRadius.circular(12),
+                                        border: Border.all(color: const Color(0xFFE2E8F0)),
                                       ),
-                                    ],
-                                  ),
-                                  padding: const EdgeInsets.all(16.0),
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                                    children: [
-                                      Container(
-                                        decoration: BoxDecoration(
-                                          color: const Color(0xFFF1F5F9),
-                                          borderRadius: BorderRadius.circular(12),
-                                        ),
-                                        padding: const EdgeInsets.all(4),
-                                        child: Row(
-                                          children: [
-                                            Expanded(
-                                              child: ElevatedButton(
-                                                onPressed: _isSignUp ? _toggleAuthMode : null,
-                                                style: ElevatedButton.styleFrom(
-                                                  elevation: _isSignUp ? 0 : 2,
-                                                  backgroundColor: _isSignUp
-                                                      ? Colors.transparent
-                                                      : const Color(0xFF1E293B),
-                                                  foregroundColor: _isSignUp
-                                                      ? const Color(0xFF64748B)
-                                                      : Colors.white,
-                                                  disabledBackgroundColor: const Color(0xFF1E293B),
-                                                  disabledForegroundColor: Colors.white,
-                                                  shape: RoundedRectangleBorder(
-                                                    borderRadius: BorderRadius.circular(10),
-                                                  ),
-                                                  padding: const EdgeInsets.symmetric(vertical: 12),
+                                      padding: const EdgeInsets.all(4),
+                                      child: Row(
+                                        children: [
+                                          Expanded(
+                                            child: ElevatedButton(
+                                              onPressed: _isSignUp ? _toggleAuthMode : null,
+                                              style: ElevatedButton.styleFrom(
+                                                elevation: 0,
+                                                backgroundColor: _isSignUp
+                                                    ? Colors.transparent
+                                                    : _brandBlue,
+                                                foregroundColor: _isSignUp
+                                                    ? const Color(0xFF64748B)
+                                                    : Colors.white,
+                                                disabledBackgroundColor: _brandBlue,
+                                                disabledForegroundColor: Colors.white,
+                                                shape: RoundedRectangleBorder(
+                                                  borderRadius: BorderRadius.circular(10),
                                                 ),
-                                                child: Text(
-                                                  isArabic ? 'تسجيل الدخول' : 'Sign In',
-                                                  style: TextStyle(
-                                                    fontWeight: !_isSignUp
-                                                        ? FontWeight.bold
-                                                        : FontWeight.normal,
-                                                    fontSize: 14,
-                                                    fontFamily: 'Cairo',
-                                                  ),
+                                                padding: const EdgeInsets.symmetric(vertical: 12),
+                                              ),
+                                              child: Text(
+                                                isArabic ? 'تسجيل الدخول' : 'Sign In',
+                                                style: TextStyle(
+                                                  fontWeight: !_isSignUp
+                                                      ? FontWeight.bold
+                                                      : FontWeight.w600,
+                                                  fontSize: 13.5,
+                                                  fontFamily: isArabic ? 'Tajawal' : null,
                                                 ),
                                               ),
                                             ),
-                                            const SizedBox(width: 4),
-                                            Expanded(
-                                              child: ElevatedButton(
-                                                onPressed: !_isSignUp ? _toggleAuthMode : null,
-                                                style: ElevatedButton.styleFrom(
-                                                  elevation: !_isSignUp ? 0 : 2,
-                                                  backgroundColor: !_isSignUp
-                                                      ? Colors.transparent
-                                                      : const Color(0xFF1E293B),
-                                                  foregroundColor: !_isSignUp
-                                                      ? const Color(0xFF64748B)
-                                                      : Colors.white,
-                                                  disabledBackgroundColor: const Color(0xFF1E293B),
-                                                  disabledForegroundColor: Colors.white,
-                                                  shape: RoundedRectangleBorder(
-                                                    borderRadius: BorderRadius.circular(10),
-                                                  ),
-                                                  padding: const EdgeInsets.symmetric(vertical: 12),
+                                          ),
+                                          const SizedBox(width: 4),
+                                          Expanded(
+                                            child: ElevatedButton(
+                                              onPressed: !_isSignUp ? _toggleAuthMode : null,
+                                              style: ElevatedButton.styleFrom(
+                                                elevation: 0,
+                                                backgroundColor: !_isSignUp
+                                                    ? Colors.transparent
+                                                    : _brandBlue,
+                                                foregroundColor: !_isSignUp
+                                                    ? const Color(0xFF64748B)
+                                                    : Colors.white,
+                                                disabledBackgroundColor: _brandBlue,
+                                                disabledForegroundColor: Colors.white,
+                                                shape: RoundedRectangleBorder(
+                                                  borderRadius: BorderRadius.circular(10),
                                                 ),
-                                                child: Text(
-                                                  isArabic ? 'إنشاء حساب' : 'Sign Up',
-                                                  style: TextStyle(
-                                                    fontWeight: _isSignUp
-                                                        ? FontWeight.bold
-                                                        : FontWeight.normal,
-                                                    fontSize: 14,
-                                                    fontFamily: 'Cairo',
-                                                  ),
+                                                padding: const EdgeInsets.symmetric(vertical: 12),
+                                              ),
+                                              child: Text(
+                                                isArabic ? 'إنشاء حساب' : 'Sign Up',
+                                                style: TextStyle(
+                                                  fontWeight: _isSignUp
+                                                      ? FontWeight.bold
+                                                      : FontWeight.w600,
+                                                  fontSize: 13.5,
+                                                  fontFamily: isArabic ? 'Tajawal' : null,
                                                 ),
                                               ),
                                             ),
-                                          ],
-                                        ),
+                                          ),
+                                        ],
                                       ),
+                                    ),
                                       const SizedBox(height: 20),
                                       if (isLoading) ...[
                                         const Center(
@@ -722,27 +722,50 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                                                 ),
                                               ],
                                               const SizedBox(height: 20),
-                                              ElevatedButton(
-                                                onPressed: canProceed ? _submit : null,
-                                                style: ElevatedButton.styleFrom(
-                                                  backgroundColor: const Color(0xFF0F172A),
-                                                  foregroundColor: Colors.white,
-                                                  disabledBackgroundColor: Colors.grey.shade300,
-                                                  disabledForegroundColor: Colors.grey.shade500,
-                                                  padding: const EdgeInsets.symmetric(vertical: 15),
-                                                  shape: RoundedRectangleBorder(
-                                                    borderRadius: BorderRadius.circular(12),
-                                                  ),
-                                                  elevation: 2,
+                                              Container(
+                                                decoration: BoxDecoration(
+                                                  gradient: canProceed
+                                                      ? const LinearGradient(
+                                                          colors: [_brandBlue, _brandBlueLight],
+                                                          begin: Alignment.centerLeft,
+                                                          end: Alignment.centerRight,
+                                                        )
+                                                      : null,
+                                                  color: canProceed ? null : Colors.grey.shade300,
+                                                  borderRadius: BorderRadius.circular(12),
+                                                  boxShadow: canProceed
+                                                      ? [
+                                                          BoxShadow(
+                                                            color: _brandBlue.withValues(alpha: 0.22),
+                                                            blurRadius: 8,
+                                                            offset: const Offset(0, 3),
+                                                          ),
+                                                        ]
+                                                      : null,
                                                 ),
-                                                child: Text(
-                                                  _isSignUp
-                                                      ? (isArabic ? 'تأكيد التسجيل وإنشاء الحساب' : 'Confirm Registration & Sign Up')
-                                                      : (isArabic ? 'تسجيل الدخول' : 'Sign In'),
-                                                  style: const TextStyle(
-                                                    fontSize: 15,
-                                                    fontWeight: FontWeight.bold,
-                                                    fontFamily: 'Cairo',
+                                                child: ElevatedButton(
+                                                  onPressed: canProceed ? _submit : null,
+                                                  style: ElevatedButton.styleFrom(
+                                                    backgroundColor: Colors.transparent,
+                                                    shadowColor: Colors.transparent,
+                                                    foregroundColor: Colors.white,
+                                                    disabledBackgroundColor: Colors.transparent,
+                                                    disabledForegroundColor: Colors.grey.shade500,
+                                                    padding: const EdgeInsets.symmetric(vertical: 15),
+                                                    shape: RoundedRectangleBorder(
+                                                      borderRadius: BorderRadius.circular(12),
+                                                    ),
+                                                    elevation: 0,
+                                                  ),
+                                                  child: Text(
+                                                    _isSignUp
+                                                        ? (isArabic ? 'تأكيد التسجيل وإنشاء الحساب' : 'Confirm Registration & Sign Up')
+                                                        : (isArabic ? 'تسجيل الدخول' : 'Sign In'),
+                                                    style: TextStyle(
+                                                      fontSize: 15,
+                                                      fontWeight: FontWeight.bold,
+                                                      fontFamily: isArabic ? 'Tajawal' : null,
+                                                    ),
                                                   ),
                                                 ),
                                               ),
@@ -754,7 +777,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                                                   foregroundColor: const Color(0xFF1E293B),
                                                   disabledBackgroundColor: Colors.grey.shade100,
                                                   disabledForegroundColor: Colors.grey.shade400,
-                                                  side: const BorderSide(color: Color(0xFFCBD5E1)),
+                                                  side: const BorderSide(color: Color(0xFFE2E8F0)),
                                                   padding: const EdgeInsets.symmetric(vertical: 12),
                                                   shape: RoundedRectangleBorder(
                                                     borderRadius: BorderRadius.circular(12),
@@ -781,7 +804,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                                                     Flexible(
                                                       child: Text(
                                                         isArabic ? 'تسجيل الدخول عن طريق حساب Google' : 'Sign in with Google Account',
-                                                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                                                        style: TextStyle(
+                                                          fontSize: 13,
+                                                          fontWeight: FontWeight.w600,
+                                                          fontFamily: isArabic ? 'Tajawal' : null,
+                                                        ),
                                                         overflow: TextOverflow.ellipsis,
                                                       ),
                                                     ),
@@ -813,7 +840,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                                                       Flexible(
                                                         child: Text(
                                                           isArabic ? 'تسجيل الدخول باستخدام Apple' : 'Sign in with Apple',
-                                                          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, fontFamily: 'Cairo'),
+                                                          style: TextStyle(
+                                                            fontSize: 13,
+                                                            fontWeight: FontWeight.w600,
+                                                            fontFamily: isArabic ? 'Tajawal' : null,
+                                                          ),
                                                           overflow: TextOverflow.ellipsis,
                                                         ),
                                                       ),
@@ -822,25 +853,32 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                                                 ),
                                               ],
                                               const SizedBox(height: 10),
-                                              ElevatedButton(
+                                              OutlinedButton.icon(
                                                 onPressed: canProceed ? _continueAsGuest : null,
-                                                style: ElevatedButton.styleFrom(
-                                                  backgroundColor: const Color(0xFF0F75BC),
-                                                  foregroundColor: Colors.white,
-                                                  disabledBackgroundColor: const Color(0xFFE2E8F0),
+                                                style: OutlinedButton.styleFrom(
+                                                  backgroundColor: const Color(0xFFF8FAFC),
+                                                  foregroundColor: _brandBlue,
                                                   disabledForegroundColor: Colors.grey.shade400,
+                                                  side: BorderSide(
+                                                    color: canProceed
+                                                        ? _brandBlue.withValues(alpha: 0.45)
+                                                        : const Color(0xFFE2E8F0),
+                                                  ),
                                                   padding: const EdgeInsets.symmetric(vertical: 14),
                                                   shape: RoundedRectangleBorder(
                                                     borderRadius: BorderRadius.circular(12),
                                                   ),
-                                                  elevation: 2,
                                                 ),
-                                                child: Text(
-                                                  isArabic ? 'ابدأ الآن كضيف ➡️' : 'Start as Guest ➡️',
-                                                  style: const TextStyle(
+                                                icon: Icon(
+                                                  isRtl ? Icons.arrow_back_rounded : Icons.arrow_forward_rounded,
+                                                  size: 18,
+                                                ),
+                                                label: Text(
+                                                  isArabic ? 'ابدأ الآن كضيف' : 'Start as Guest',
+                                                  style: TextStyle(
                                                     fontSize: 14,
                                                     fontWeight: FontWeight.bold,
-                                                    fontFamily: 'Cairo',
+                                                    fontFamily: isArabic ? 'Tajawal' : null,
                                                   ),
                                                 ),
                                               ),
@@ -851,10 +889,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                                                   _isSignUp
                                                       ? (isArabic ? 'لديك حساب بالفعل؟ سجل دخولك' : 'Already have an account? Sign In')
                                                       : (isArabic ? 'ليس لديك حساب؟ اشترك الآن' : "Don't have an account? Sign Up"),
-                                                  style: const TextStyle(
-                                                    color: Color(0xFF2563EB),
+                                                  style: TextStyle(
+                                                    color: _brandBlue,
                                                     fontWeight: FontWeight.w600,
-                                                    fontFamily: 'Cairo',
+                                                    fontFamily: isArabic ? 'Tajawal' : null,
                                                   ),
                                                 ),
                                               ),
@@ -865,7 +903,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                                     ],
                                   ),
                                 ),
-                              ),
                             ],
                           ),
                         ),

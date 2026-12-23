@@ -4,6 +4,7 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter/foundation.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 import '../../data/models/diagnostic_report_model.dart';
+import '../../data/network/ai_api_service.dart';
 import 'stt_helper.dart';
 
 /// نموذج رسالة المحادثة السياقية بين الفني والمساعد الذكي
@@ -38,6 +39,9 @@ class ContextualDiagnosticChatSheet extends StatefulWidget {
   final List<String> initialImages;
   final List<DiagnosticChatMessage> chatHistory;
   final bool isRtl;
+  final String? customSystemPrompt;
+  final String? customHeaderTitle;
+  final String? trackSuffix;
 
   const ContextualDiagnosticChatSheet({
     Key? key,
@@ -46,6 +50,9 @@ class ContextualDiagnosticChatSheet extends StatefulWidget {
     this.initialImages = const [],
     this.chatHistory = const [],
     required this.isRtl,
+    this.customSystemPrompt,
+    this.customHeaderTitle,
+    this.trackSuffix,
   }) : super(key: key);
 
   @override
@@ -175,11 +182,11 @@ class _ContextualDiagnosticChatSheetState extends State<ContextualDiagnosticChat
   }
 
   Future<String> _queryOpenRouter(String userQuestion) async {
-    final groqKey = dotenv.env['GROQ_API_KEY'] ?? '';
+    final groqKey = resolveEnvKey('GROQ_API_KEY', trackSuffix: widget.trackSuffix);
     final groqModel = (dotenv.env['GROQ_MODEL']?.trim().isNotEmpty == true)
         ? dotenv.env['GROQ_MODEL']!.trim()
         : 'llama-3.3-70b-versatile';
-    final apiKey = dotenv.env['OPENROUTER_API_KEY'] ?? '';
+    final apiKey = resolveEnvKey('OPENROUTER_API_KEY', trackSuffix: widget.trackSuffix);
     final model = (dotenv.env['OPENROUTER_MODEL']?.trim().isNotEmpty == true)
         ? dotenv.env['OPENROUTER_MODEL']!.trim()
         : 'openai/gpt-4o-mini';
@@ -190,7 +197,9 @@ class _ContextualDiagnosticChatSheetState extends State<ContextualDiagnosticChat
     final steps = widget.report.actionableSteps.asMap().entries.map((e) => '${e.key + 1}. ${e.value}').join(' | ');
     final parts = widget.report.potentialPartsToInspect.join(', ');
 
-    final systemPrompt = '''
+    final systemPrompt = (widget.customSystemPrompt != null && widget.customSystemPrompt!.trim().isNotEmpty)
+        ? widget.customSystemPrompt!.trim()
+        : '''
 أنت مستشار الصيانة الميداني وخبير الأعطال لـ Dr. Fix.
 أنت تجري الآن محادثة هندسية مباشرة مع فني في موقع العمل لمساعدته في استفساراته حول التقرير التشخيصي التالي:
 - اسم الجهاز/العطل: $deviceName
@@ -329,7 +338,9 @@ class _ContextualDiagnosticChatSheetState extends State<ContextualDiagnosticChat
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              isRtl ? 'المساعد الهندسي الميداني' : 'Field Engineering Assistant',
+                              widget.customHeaderTitle?.isNotEmpty == true
+                                  ? widget.customHeaderTitle!
+                                  : (isRtl ? 'المساعد الهندسي الميداني' : 'Field Engineering Assistant'),
                               style: const TextStyle(
                                 fontSize: 14,
                                 fontWeight: FontWeight.bold,

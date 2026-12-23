@@ -56,24 +56,67 @@ class _DeviceInfoScreenState extends ConsumerState<DeviceInfoScreen> {
     super.initState();
     _deviceNameController.addListener(() => setState(() {}));
     _problemDetailsController.addListener(() => setState(() {}));
-    // تهيئة محرك STT — يطلب صلاحية الميكروفون عند أول استخدام
-    _speech.initialize(
-      onStatus: (status) {
-        if (status == 'done' || status == 'notListening') {
-          if (mounted) setState(() => _activeMicField = '');
-        }
-      },
-      onError: (error) {
-        debugPrint('STT Error: ${error.errorMsg}');
-        if (mounted) setState(() => _activeMicField = '');
-      },
-      options: [stt.SpeechToText.webDoNotAggregate],
-    ).then((available) {
+    _initSpeech();
+  }
+
+  Future<bool> _initSpeech() async {
+    try {
+      final available = await _speech.initialize(
+        onStatus: (status) {
+          if (status == 'done' || status == 'notListening') {
+            if (mounted) setState(() => _activeMicField = '');
+          }
+        },
+        onError: (error) {
+          debugPrint('STT Error: ${error.errorMsg}');
+          if (!mounted) return;
+          final bool isRtl = ref.read(localeProvider).languageCode == 'ar';
+          setState(() => _activeMicField = '');
+
+          final errMsg = error.errorMsg.toLowerCase();
+          final bool isEngineOrLang = errMsg.contains('language') ||
+              errMsg.contains('client') ||
+              errMsg.contains('unavailable') ||
+              errMsg.contains('recognizer') ||
+              errMsg.contains('network');
+          if (errMsg == 'error_no_match' || errMsg == 'error_speech_timeout') {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  isRtl
+                      ? 'لم يتم التقاط صوت واضح، يرجى التحدث بوضوح والمحاولة مرة أخرى.'
+                      : 'No clear speech detected. Please speak clearly and try again.',
+                ),
+                backgroundColor: Colors.orange.shade700,
+              ),
+            );
+          } else {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                duration: const Duration(seconds: 5),
+                backgroundColor: Colors.red.shade700,
+                content: Text(
+                  isRtl
+                      ? (isEngineOrLang
+                          ? 'تعذر التعرف الصوتي (${error.errorMsg}). يرجى تفعيل خدمات Google للتعرف على الكلام أو تنزيل حزمة اللغة العربية من إعدادات الهاتف.'
+                          : 'تعذر التعرف الصوتي (${error.errorMsg}). يرجى التحقق من صلاحية الميكروفون.')
+                      : (isEngineOrLang
+                          ? 'Speech recognition failed (${error.errorMsg}). Please enable Google Speech Services or download the language pack in device settings.'
+                          : 'Speech recognition failed (${error.errorMsg}). Please check microphone permission.'),
+                ),
+              ),
+            );
+          }
+        },
+        options: [stt.SpeechToText.webDoNotAggregate],
+      );
       if (mounted) setState(() => _speechAvailable = available);
-    }).catchError((Object error) {
+      return available;
+    } catch (error) {
       debugPrint('STT initialize failed: $error');
       if (mounted) setState(() => _speechAvailable = false);
-    });
+      return false;
+    }
   }
 
   /// يُشغّل الاستماع الحقيقي عبر SpeechToText أو يوقفه عند الضغط مرة ثانية.
@@ -91,13 +134,18 @@ class _DeviceInfoScreenState extends ConsumerState<DeviceInfoScreen> {
       await _speech.stop();
     }
 
+    // إعادة تهيئة المحرك تلقائياً إذا لم يكن متاحاً أو مهيأً
+    if (!_speech.isAvailable) {
+      await _initSpeech();
+    }
+
     // التحقق من توافر STT على الجهاز
-    if (!_speechAvailable) {
+    if (!_speechAvailable && !_speech.isAvailable) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(isRtl
-              ? '⚠️ التعرف على الكلام غير مدعوم على هذا الجهاز.'
-              : '⚠️ Speech recognition is not supported on this device.'),
+              ? '⚠️ التعرف على الكلام غير مدعوم أو غير مفعّل على هذا الجهاز. يرجى تفعيل خدمات Google الصوتية.'
+              : '⚠️ Speech recognition is not supported or enabled on this device.'),
           backgroundColor: Colors.orange,
         ));
       }
@@ -106,19 +154,18 @@ class _DeviceInfoScreenState extends ConsumerState<DeviceInfoScreen> {
 
     setState(() => _activeMicField = fieldKey);
 
-    // تحديد اللغة ديناميكياً مع تفضيل ar-SA التوافقي مع أجهزة سامسونج
+    // تحديد اللغة ديناميكياً مع أولوية لغة النظام على أجهزة سامسونج
     final localeId = await resolveBestSttLocale(_speech, isRtl);
 
     await _speech.listen(
       onResult: (result) {
-        if (mounted) {
+        final recognized = result.recognizedWords.trim();
+        if (mounted && recognized.isNotEmpty) {
           setState(() {
-            controller.text = result.recognizedWords;
+            controller.text = recognized;
           });
         }
       },
-      localeId: localeId,
-      listenMode: stt.ListenMode.dictation,
       listenFor: const Duration(seconds: 30),
       pauseFor: const Duration(seconds: 4),
       listenOptions: stt.SpeechListenOptions(

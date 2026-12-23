@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../widgets/ai_report_state_notifier.dart';
 import '../widgets/ai_report_components.dart';
 import 'package:dr_fix/main.dart'; 
@@ -10,7 +11,14 @@ import 'package:dr_fix/presentation/screens/parts_stores_screen.dart';
 import 'package:dr_fix/presentation/widgets/custom_drawer.dart';
 
 class ProcurementAndCompaniesScreen extends ConsumerStatefulWidget {
-  const ProcurementAndCompaniesScreen({Key? key}) : super(key: key);
+  final String? customPartQueryAr;
+  final String? customPartQueryEn;
+
+  const ProcurementAndCompaniesScreen({
+    Key? key,
+    this.customPartQueryAr,
+    this.customPartQueryEn,
+  }) : super(key: key);
 
   @override
   ConsumerState<ProcurementAndCompaniesScreen> createState() => _ProcurementAndCompaniesScreenState();
@@ -37,12 +45,61 @@ class _ProcurementAndCompaniesScreenState extends ConsumerState<ProcurementAndCo
     }
   }
 
-  bool _isLocationDenied = false; // Enabled interactive map by default
+  Future<void> _openExternalMapsSearch({
+    required BuildContext context,
+    required bool isRtl,
+    required String queryText,
+  }) async {
+    final clean = queryText.trim();
+    final fullQuery = isRtl
+        ? 'قطع غيار $clean قريبة مني'
+        : '$clean spare parts near me';
+    final uri = Uri.https('www.google.com', '/maps/search/', {
+      'api': '1',
+      'query': fullQuery,
+    });
+    try {
+      final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!launched && context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              isRtl
+                  ? 'تعذر فتح تطبيق الخرائط على هذا الجهاز.'
+                  : 'Could not open maps app on this device.',
+            ),
+          ),
+        );
+      }
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              isRtl
+                  ? 'تعذر فتح تطبيق الخرائط حالياً.'
+                  : 'Unable to open maps app right now.',
+            ),
+          ),
+        );
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final isRtl = ref.watch(localeProvider).languageCode == 'ar';
     final reportState = ref.watch(aiReportProvider);
+    final bool hasCustomQuery =
+        widget.customPartQueryAr != null || widget.customPartQueryEn != null;
+    final String partDisplayText = hasCustomQuery
+        ? (isRtl
+            ? (widget.customPartQueryAr ?? widget.customPartQueryEn!)
+            : (widget.customPartQueryEn ?? widget.customPartQueryAr!))
+        : (isRtl ? reportState.partNameAr : reportState.partNameEn);
+    final String? targetCategory = hasCustomQuery
+        ? (isRtl ? 'كهرباء' : 'Electrical')
+        : reportState.categoryName;
 
     final String pageTitle = isRtl ? 'البحث عن قطع الغيار وشركات الصيانة' : 'Search Parts & Service Companies';
     final String mapSectionTitle = isRtl ? '🗺️ شركات ومزودي خدمات الصيانة القريبة منك' : '🗺️ Nearby Service Centers & Vendors';
@@ -106,62 +163,111 @@ class _ProcurementAndCompaniesScreenState extends ConsumerState<ProcurementAndCo
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            isRtl ? reportState.partNameAr : reportState.partNameEn,
+                            partDisplayText,
                             style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF1E293B)),
                           ),
                           const SizedBox(height: 12),
-                          if (_isLocationDenied)
-                            TextField(
-                              style: const TextStyle(fontSize: 13),
-                              decoration: InputDecoration(
-                                hintText: isRtl ? 'ابحث باسم المدينة أو الحي يدويًا...' : 'Search by city or district manually...',
-                                prefixIcon: const Icon(Icons.search, size: 20, color: Colors.grey),
-                                filled: true,
-                                fillColor: Colors.white,
-                                border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: Colors.grey.shade300)),
-                                contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 16),
-                              ),
-                            )
+                          if (false)
+                            const SizedBox.shrink()
                           else
                             InkWell(
                               borderRadius: BorderRadius.circular(10),
-                              onTap: () {
-                                Navigator.push(context, MaterialPageRoute(builder: (context) => PartsStoresScreen(initialCategory: reportState.categoryName)));
-                              },
+                              onTap: () => _openExternalMapsSearch(
+                                context: context,
+                                isRtl: isRtl,
+                                queryText: partDisplayText,
+                              ),
                               child: Container(
-                                height: 140,
+                                height: 128,
                                 width: double.infinity,
-                                decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(10), border: Border.all(color: const Color(0xFFCBD5E1))),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFF8FAFC),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: const Color(0xFF0F75BC).withValues(alpha: 0.35),
+                                  ),
+                                ),
                                 child: Center(
-                                  child: Column(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      const Icon(Icons.share_location_rounded, size: 32, color: Color(0xFF0F75BC)),
-                                      const SizedBox(height: 6),
-                                      Text(isRtl ? '📍 جاري تحديد أقرب مزودي قطع الغيار والصيانة...' : '📍 Tracking nearby vendors...', style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF334155))),
-                                      const SizedBox(height: 4),
-                                      Text(isRtl ? '(اضغط لفتح الخريطة التفاعلية 🗺️)' : '(Tap to open interactive map 🗺️)', style: const TextStyle(fontSize: 9, color: Color(0xFF64748B), fontWeight: FontWeight.bold)),
-                                    ],
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                                    child: Column(
+                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      children: [
+                                        const Icon(Icons.map_rounded, size: 34, color: Color(0xFF0F75BC)),
+                                        const SizedBox(height: 6),
+                                        Text(
+                                          isRtl
+                                              ? 'افتح تطبيق الخرائط للبحث حول موقعك الحالي'
+                                              : 'Open Maps App to Search Near Your Location',
+                                          textAlign: TextAlign.center,
+                                          style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Color(0xFF1E293B)),
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          isRtl
+                                              ? '(بحث فوري في Google / Apple Maps بدون تتبع GPS)'
+                                              : '(Instant search in Google / Apple Maps without GPS tracking)',
+                                          textAlign: TextAlign.center,
+                                          style: const TextStyle(fontSize: 10, color: Color(0xFF64748B)),
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                 ),
                               ),
                             ),
-                          const SizedBox(height: 16),
+                          const SizedBox(height: 14),
                           SizedBox(
                             width: double.infinity,
-                            height: 44,
+                            height: 46,
                             child: ElevatedButton.icon(
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: const Color(0xFF0F75BC),
                                 foregroundColor: Colors.white,
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                                 elevation: 0,
                               ),
+                              onPressed: () => _openExternalMapsSearch(
+                                context: context,
+                                isRtl: isRtl,
+                                queryText: partDisplayText,
+                              ),
+                              icon: const Icon(Icons.open_in_new_rounded, size: 18),
+                              label: Text(
+                                isRtl
+                                    ? 'البحث في الخريطة التفاعلية وأسواق البدائل'
+                                    : 'Search Interactive Map & Suppliers',
+                                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          SizedBox(
+                            width: double.infinity,
+                            height: 42,
+                            child: OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: const Color(0xFF0F75BC),
+                                side: BorderSide(
+                                  color: const Color(0xFF0F75BC).withValues(alpha: 0.4),
+                                ),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                              ),
                               onPressed: () {
-                                Navigator.push(context, MaterialPageRoute(builder: (context) => PartsStoresScreen(initialCategory: reportState.categoryName)));
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (context) => PartsStoresScreen(initialCategory: targetCategory),
+                                  ),
+                                );
                               },
-                              icon: const Icon(Icons.map_rounded, size: 18),
-                              label: Text(isRtl ? 'فحص الخريطة التفاعلية وأسواق البدائل 🛒' : 'Check Interactive Map & Markets 🛒', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                              icon: const Icon(Icons.category_rounded, size: 17),
+                              label: Text(
+                                isRtl
+                                    ? 'اختيار قسم أو بحث مخصص لمتاجر القطع'
+                                    : 'Choose Category or Custom Parts Search',
+                                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                              ),
                             ),
                           ),
                         ],

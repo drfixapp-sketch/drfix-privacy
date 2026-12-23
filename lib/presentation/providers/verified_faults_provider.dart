@@ -68,8 +68,11 @@ final filteredVerifiedFaultsProvider = Provider<List<VerifiedFault>>((ref) {
 
   // 2. تعيين نوع المعامل VerifiedFault الصريح مع ضمان إرجاع bool
   return allFaults.where((VerifiedFault fault) {
-    // فحص مطابقة القطاع الهندسي
-    final bool matchesSector = selectedSector == 'الكل' || fault.sector == selectedSector;
+    // فحص مطابقة القطاع الهندسي (مع إبقاء دعم السجلات القديمة المصنفة 'سباكة' ضمن 'أخرى')
+    final bool matchesSector = selectedSector == 'الكل' ||
+        fault.sector == selectedSector ||
+        (selectedSector == 'أخرى' &&
+            (fault.sector == 'سباكة' || fault.sector.toLowerCase() == 'plumbing'));
     if (!matchesSector) return false;
 
     // فحص مطابقة البحث النصي

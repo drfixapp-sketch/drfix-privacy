@@ -7,6 +7,15 @@ class DiagnosticReportModel {
   final List<String> dynamicRiskQuestions;
   final List<String> actionableSteps;
   final List<String> potentialPartsToInspect;
+  final String? deviceName;
+  final String? categoryName;
+  final String? deviceModel;
+  final String? userProblemDescription;
+  final List<String> longevityRecommendations;
+  final List<String> operatingErrors;
+  final List<String> maintenanceDaily;
+  final List<String> maintenanceWeekly;
+  final List<String> maintenanceMonthly;
 
   DiagnosticReportModel({
     required this.primaryDiagnosis,
@@ -15,7 +24,74 @@ class DiagnosticReportModel {
     required this.dynamicRiskQuestions,
     required this.actionableSteps,
     required this.potentialPartsToInspect,
+    this.deviceName,
+    this.categoryName,
+    this.deviceModel,
+    this.userProblemDescription,
+    this.longevityRecommendations = const [],
+    this.operatingErrors = const [],
+    this.maintenanceDaily = const [],
+    this.maintenanceWeekly = const [],
+    this.maintenanceMonthly = const [],
   });
+
+  DiagnosticReportModel copyWith({
+    PrimaryDiagnosis? primaryDiagnosis,
+    List<DifferentialDiagnosis>? differentialDiagnoses,
+    List<String>? oshaSafetyAlerts,
+    List<String>? dynamicRiskQuestions,
+    List<String>? actionableSteps,
+    List<String>? potentialPartsToInspect,
+    String? deviceName,
+    String? categoryName,
+    String? deviceModel,
+    String? userProblemDescription,
+    List<String>? longevityRecommendations,
+    List<String>? operatingErrors,
+    List<String>? maintenanceDaily,
+    List<String>? maintenanceWeekly,
+    List<String>? maintenanceMonthly,
+  }) {
+    return DiagnosticReportModel(
+      primaryDiagnosis: primaryDiagnosis ?? this.primaryDiagnosis,
+      differentialDiagnoses: differentialDiagnoses ?? this.differentialDiagnoses,
+      oshaSafetyAlerts: oshaSafetyAlerts ?? this.oshaSafetyAlerts,
+      dynamicRiskQuestions: dynamicRiskQuestions ?? this.dynamicRiskQuestions,
+      actionableSteps: actionableSteps ?? this.actionableSteps,
+      potentialPartsToInspect: potentialPartsToInspect ?? this.potentialPartsToInspect,
+      deviceName: deviceName ?? this.deviceName,
+      categoryName: categoryName ?? this.categoryName,
+      deviceModel: deviceModel ?? this.deviceModel,
+      userProblemDescription: userProblemDescription ?? this.userProblemDescription,
+      longevityRecommendations: longevityRecommendations ?? this.longevityRecommendations,
+      operatingErrors: operatingErrors ?? this.operatingErrors,
+      maintenanceDaily: maintenanceDaily ?? this.maintenanceDaily,
+      maintenanceWeekly: maintenanceWeekly ?? this.maintenanceWeekly,
+      maintenanceMonthly: maintenanceMonthly ?? this.maintenanceMonthly,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'deviceName': deviceName,
+        'categoryName': categoryName,
+        'deviceModel': deviceModel,
+        'userProblemDescription': userProblemDescription,
+        'PrimaryDiagnosis': {
+          'faultName': primaryDiagnosis.faultName,
+          'confidenceScore': primaryDiagnosis.confidenceScore,
+          'mechanicalExplanation': primaryDiagnosis.mechanicalExplanation,
+        },
+        'ActionableSteps': actionableSteps,
+        'osha_warnings': oshaSafetyAlerts,
+        'parts_to_check': potentialPartsToInspect,
+        'longevity_recommendations': longevityRecommendations,
+        'operating_errors': operatingErrors,
+        'maintenance_program': {
+          'daily': maintenanceDaily,
+          'weekly': maintenanceWeekly,
+          'monthly': maintenanceMonthly,
+        },
+      };
 
   factory DiagnosticReportModel.fromJson(String rawJsonString) {
     String cleanJson = rawJsonString.trim();
@@ -147,6 +223,17 @@ class DiagnosticReportModel {
       'PARTS',
     );
 
+    List<String> _parseOptionalList(dynamic raw) {
+      if (raw is List) {
+        return raw.map((e) => e.toString().trim()).where((e) => e.isNotEmpty).toList();
+      }
+      return const [];
+    }
+
+    final maintMap = jsonMap['maintenance_program'] is Map
+        ? Map<String, dynamic>.from(jsonMap['maintenance_program'] as Map)
+        : const <String, dynamic>{};
+
     return DiagnosticReportModel(
       primaryDiagnosis: primary,
       differentialDiagnoses: differentials,
@@ -154,6 +241,15 @@ class DiagnosticReportModel {
       dynamicRiskQuestions: riskQuestions,
       actionableSteps: actionable,
       potentialPartsToInspect: parts,
+      deviceName: jsonMap['deviceName'] as String?,
+      categoryName: jsonMap['categoryName'] as String?,
+      deviceModel: jsonMap['deviceModel'] as String?,
+      userProblemDescription: jsonMap['userProblemDescription'] as String?,
+      longevityRecommendations: _parseOptionalList(jsonMap['longevity_recommendations']),
+      operatingErrors: _parseOptionalList(jsonMap['operating_errors']),
+      maintenanceDaily: _parseOptionalList(maintMap['daily']),
+      maintenanceWeekly: _parseOptionalList(maintMap['weekly']),
+      maintenanceMonthly: _parseOptionalList(maintMap['monthly']),
     );
   }
 

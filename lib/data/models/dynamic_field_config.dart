@@ -93,7 +93,22 @@ class DynamicFieldConfig {
         errorCodeHintAr: 'كود الحماية في مستشعر الضغط أو درجة حرارة الزيت',
         errorCodeHintEn: 'Error code on pressure sensor or oil temperature monitor',
       );
-    } else if (cat.contains('أجهزة') || cat.contains('منزلية') || cat.contains('appliance') || cat.contains('appliances') || cat.contains('home')) {
+    } else if (cat.contains('هواتف') || cat.contains('ذكية') || cat.contains('لوحية') || cat.contains('smartphone') || cat.contains('mobile') || cat.contains('tablet')) {
+      return const DynamicFieldConfig(
+        deviceNameHintAr: 'نوع الهاتف أو الجهاز اللوحي (مثال: آيفون، سامسونج، آيباد، تابلت)',
+        deviceNameHintEn: 'Smartphone or Tablet Type (e.g., iPhone, Samsung Galaxy, iPad)',
+        manufacturerHintAr: 'الشركة المصنعة (أبل، سامسونج، شاومي، هواوي)',
+        manufacturerHintEn: 'Device Brand (Apple, Samsung, Xiaomi, Huawei)',
+        modelHintAr: 'الموديل والسعة (مثال: iPhone 15 Pro, Galaxy S24 Ultra, 256GB)',
+        modelHintEn: 'Model & Storage (e.g., iPhone 15 Pro, Galaxy S24 Ultra, 256GB)',
+        problemDetailsHintAr: 'تفاصيل العطل (كسر شاشة، لا يشحن، استنزاف بطارية، دائرة باور/IC)',
+        problemDetailsHintEn: 'Fault details (broken screen, not charging, battery drain, power IC)',
+        observationsHintAr: 'ملاحظات: ارتفاع حرارة المعالج، سقوط في الماء، توقف اللمس أو الشبكة',
+        observationsHintEn: 'Observations: overheating, liquid damage, touch/network issue',
+        errorCodeHintAr: 'رمز الخطأ أو سجل النظام (مثال: iTunes Error 4013, Panic Log)',
+        errorCodeHintEn: 'System error code or log (e.g., iTunes Error 4013, Panic Log)',
+      );
+    } else if (cat.contains('أجهزة منزلية') || cat.contains('منزلية') || cat.contains('appliance') || cat.contains('appliances') || cat.contains('home')) {
       return const DynamicFieldConfig(
         deviceNameHintAr: 'نوع الجهاز المنزلي (غسالة، ثلاجة، فرن كهربائي، ميكروويف)',
         deviceNameHintEn: 'Home Appliance Type (Washer, Fridge, Electric Oven, Microwave)',
@@ -107,21 +122,6 @@ class DynamicFieldConfig {
         observationsHintEn: 'Observations: vibrating on spin cycle, water pooling under, squeaking',
         errorCodeHintAr: 'كود الخطأ الرقمي على لوحة التحكم الإلكترونية (مثال: OE, dE, dH)',
         errorCodeHintEn: 'Error code on the digital panel (e.g., OE, dE, dH)',
-      );
-    } else if (cat.contains('سباكة') || cat.contains('plumbing') || cat.contains('أنابيب')) {
-      return const DynamicFieldConfig(
-        deviceNameHintAr: 'نوع شبكة أو جهاز السباكة (مضخة مياه، سخان مركزي، خلاط، شبكة ري)',
-        deviceNameHintEn: 'Plumbing System/Device (Water Pump, Central Heater, Mixer, Irrigation)',
-        manufacturerHintAr: 'ماركة مضخة المياه أو محبس السباكة (جراندفوس، بيدرولو)',
-        manufacturerHintEn: 'Plumbing/Pump Brand (Grundfos, Pedrollo, Grohe)',
-        modelHintAr: 'القدرة وسعة الأنابيب (مثال: مضخة 1 حصان، أنابيب 2 إنش)',
-        modelHintEn: 'Capacity & Pipe Sizes (e.g., 1 HP Pump, 2-Inch pipes)',
-        problemDetailsHintAr: 'تفاصيل مشكلة السباكة (تسريب مخفي، انسداد بالخط، ضعف ضغط المياه)',
-        problemDetailsHintEn: 'Plumbing fault details (hidden leak, pipe clog, weak water pressure)',
-        observationsHintAr: 'ملاحظات: سماع صوت سريان ماء، تشققات بالجدران، دوران مستمر للمضخة',
-        observationsHintEn: 'Observations: water flow sound, wall cracks, pump running continuously',
-        errorCodeHintAr: 'رموز أخطاء لوحة التحكم الذكي للمضخة إن وجدت',
-        errorCodeHintEn: 'Error code on intelligent pump controller if any',
       );
     } else if (cat.contains('ميكانيك') || cat.contains('mechanical') || cat.contains('ميكانيكية')) {
       return const DynamicFieldConfig(

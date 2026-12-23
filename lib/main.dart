@@ -7,10 +7,22 @@ import 'package:dr_fix/presentation/screens/welcome_screen.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:dr_fix/presentation/widgets/notification_helper.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'firebase_options.dart';
+
+const String _localePrefsKey = 'dr_fix_locale';
 
 // المزود المشترك الرسمي المسؤول عن حالة وحفظ لغة التطبيق الفورية بدون أي بادئات وهمية
 final localeProvider = StateProvider<Locale>((ref) => const Locale('ar'));
+
+Future<void> _persistLocale(Locale locale) async {
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_localePrefsKey, locale.languageCode);
+  } catch (e) {
+    debugPrint("Failed to save locale: $e");
+  }
+}
 
 // دالة التشغيل الأساسية
 void main() async {
@@ -34,9 +46,23 @@ void main() async {
     debugPrint("Firebase initialization failed: $e");
   }
 
+  Locale initialLocale = const Locale('ar');
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    final savedCode = prefs.getString(_localePrefsKey);
+    if (savedCode == 'en' || savedCode == 'ar') {
+      initialLocale = Locale(savedCode!);
+    }
+  } catch (e) {
+    debugPrint("Failed to load saved locale: $e");
+  }
+
   runApp(
-    const ProviderScope(
-      child: MyApp(),
+    ProviderScope(
+      overrides: [
+        localeProvider.overrideWith((ref) => initialLocale),
+      ],
+      child: const MyApp(),
     ),
   );
 }
@@ -46,6 +72,11 @@ class MyApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    ref.listen<Locale>(localeProvider, (previous, next) {
+      if (previous?.languageCode != next.languageCode) {
+        _persistLocale(next);
+      }
+    });
     final currentLocale = ref.watch(localeProvider);
     return MaterialApp(
       title: 'Dr Fix',
@@ -136,7 +167,7 @@ final Map<String, Map<String, String>> _localizedStrings = {
     'cat_appliances': 'أجهزة منزلية',
     'cat_hvac': 'تكييف وتبريد',
     'cat_automotive': 'سيارات ومركبات',
-    'cat_plumbing': 'سباكة',
+    'cat_plumbing': 'هواتف ذكية وأجهزة لوحية',
     'cat_other': 'أخرى',
     'starting_diagnosis': 'جاري بدء التشخيص...',
     'loading_images': 'جاري تحليل الصور بالذكاء الاصطناعي...',
@@ -164,7 +195,7 @@ final Map<String, Map<String, String>> _localizedStrings = {
     'cat_appliances': 'Home Appliances',
     'cat_hvac': 'HVAC & Cooling',
     'cat_automotive': 'Automotive / Cars',
-    'cat_plumbing': 'Plumbing',
+    'cat_plumbing': 'Smartphones & Mobile Devices',
     'cat_other': 'Other',
     'starting_diagnosis': 'Starting Diagnosis...',
     'loading_images': 'Analyzing images with AI...',

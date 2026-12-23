@@ -9,17 +9,17 @@ Future<String> resolveBestSttLocale(stt.SpeechToText speech, bool isRtl) async {
     final systemId = systemLocale?.localeId ?? '';
 
     if (isRtl) {
+      // 1. الأولوية للغة النظام إن كانت عربية (لتوافق محرك الصوت الافتراضي على أجهزة Samsung)
+      if (systemId.toLowerCase().startsWith('ar')) {
+        return systemId;
+      }
       final locales = await speech.locales();
-      // 1. التفضيل الأساسي والمستهدف لأجهزة سامسونج بالشرق الأوسط: البحث عن ar-SA أو ar_SA
+      // 2. البحث عن ar-SA أو ar_SA
       for (final l in locales) {
         final id = l.localeId.replaceAll('_', '-').toLowerCase();
         if (id == 'ar-sa') {
           return l.localeId;
         }
-      }
-      // 2. فحص لغة النظام إن كانت عربية
-      if (systemId.toLowerCase().startsWith('ar')) {
-        return systemId;
       }
       // 3. البحث عن أي ترميز عربي آخر متوفر في الجهاز (مثل ar-JO, ar-EG...)
       for (final l in locales) {
@@ -28,7 +28,7 @@ Future<String> resolveBestSttLocale(stt.SpeechToText speech, bool isRtl) async {
           return l.localeId;
         }
       }
-      // 4. خيار احتياطي افتراضي مضمون لسامسونج
+      // 4. خيار احتياطي افتراضي
       return 'ar_SA';
     } else {
       if (systemId.toLowerCase().startsWith('en')) {

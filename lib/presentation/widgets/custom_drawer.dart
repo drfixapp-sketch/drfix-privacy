@@ -2,11 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:dr_fix/main.dart';
 import 'package:dr_fix/presentation/providers/auth_provider.dart';
+import 'package:dr_fix/presentation/screens/comprehensive_design_screen.dart';
 import 'package:dr_fix/presentation/screens/contact_support_screen.dart';
+import 'package:dr_fix/presentation/screens/engineering_consultations_screen.dart';
+import 'package:dr_fix/presentation/screens/engineering_projects_screen.dart';
 import 'package:dr_fix/presentation/screens/forum_screen.dart';
 import 'package:dr_fix/presentation/screens/history_screen.dart';
 import 'package:dr_fix/presentation/screens/home_screen.dart';
 import 'package:dr_fix/presentation/screens/login_screen.dart';
+import 'package:dr_fix/presentation/screens/motor_rewinding_screen.dart';
+import 'package:dr_fix/presentation/screens/welcome_screen.dart';
 import 'package:dr_fix/presentation/screens/community_dashboard_screen.dart';
 import 'package:dr_fix/data/services/history_service.dart';
 
@@ -32,7 +37,7 @@ class CustomAppDrawer extends ConsumerWidget {
             UserAccountsDrawerHeader(
               decoration: const BoxDecoration(
                 gradient: LinearGradient(
-                  colors: [Color(0xFF0F75BC), Color(0xFF1E293B)],
+                  colors: [Color(0xFF0F75BC), Color(0xFF1988D8)],
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                 ),
@@ -67,11 +72,29 @@ class CustomAppDrawer extends ConsumerWidget {
                             child: ListView(
                 padding: EdgeInsets.zero,
                 children: [
+                  // 🏠 البوابة الرئيسية / الشاشة الترحيبية
+                  ListTile(
+                    leading: const Icon(Icons.home_work_rounded, color: Color(0xFF0F75BC)),
+                    title: Text(
+                      isRtl ? 'البوابة الرئيسية / الشاشة الترحيبية' : 'Welcome Portal',
+                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
+                    ),
+                    onTap: () {
+                      Navigator.pop(context);
+                      Navigator.pushAndRemoveUntil(
+                        context,
+                        MaterialPageRoute(builder: (context) => const WelcomeScreen()),
+                        (route) => false,
+                      );
+                    },
+                  ),
+                  const Divider(color: Color(0xFFE2E8F0)),
+
                   // 1️⃣ الرئيسية والتشخيص
                   ListTile(
                     leading: const Icon(Icons.home_repair_service_rounded, color: Color(0xFF0F75BC)),
                     title: Text(
-                      isRtl ? 'الرئيسية والتشخيص' : 'Home & Diagnostics',
+                      isRtl ? '1. الصيانة والتشخيص' : '1. Maintenance & Diagnostics',
                       style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
                     ),
                     onTap: () {
@@ -79,6 +102,73 @@ class CustomAppDrawer extends ConsumerWidget {
                       Navigator.pushReplacement(context, MaterialPageRoute(builder: (context) => const HomeScreen()));
                     },
                   ),
+
+                  // 2️⃣ ورشة لف المحركات
+                  ListTile(
+                    leading: const Icon(Icons.settings_suggest_rounded, color: Color(0xFF0284C7)),
+                    title: Text(
+                      isRtl ? '2. ورشة لف المحركات' : '2. Motor Rewinding Workshop',
+                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
+                    ),
+                    onTap: () {
+                      Navigator.pop(context);
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (context) => const MotorRewindingScreen()),
+                      );
+                    },
+                  ),
+
+                  // 3️⃣ التصميم الهندسي الشامل
+                  ListTile(
+                    leading: const Icon(Icons.architecture_rounded, color: Color(0xFF7C3AED)),
+                    title: Text(
+                      isRtl ? '3. التصميم الهندسي الشامل' : '3. Engineering Design',
+                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
+                    ),
+                    onTap: () {
+                      Navigator.pop(context);
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (context) => const ComprehensiveDesignScreen()),
+                      );
+                    },
+                  ),
+
+                  // 4️⃣ المشاريع الهندسية
+                  ListTile(
+                    leading: const Icon(Icons.precision_manufacturing_rounded, color: Color(0xFF4F46E5)),
+                    title: Text(
+                      isRtl ? '4. المشاريع الهندسية' : '4. Engineering Projects',
+                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
+                    ),
+                    onTap: () {
+                      Navigator.pop(context);
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (context) => const EngineeringProjectsScreen()),
+                      );
+                    },
+                  ),
+
+                  // 5️⃣ الاستشارات الهندسية المجانية والتطوعية
+                  ListTile(
+                    leading: const Icon(Icons.support_agent_rounded, color: Color(0xFF059669)),
+                    title: Text(
+                      isRtl ? '5. الاستشارات الهندسية (مجانية)' : '5. Free Consultations',
+                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
+                    ),
+                    onTap: () {
+                      Navigator.pop(context);
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                            builder: (context) => const EngineeringConsultationsScreen()),
+                      );
+                    },
+                  ),
+
+                  const Divider(color: Color(0xFFE2E8F0)),
                   
                   // 2️⃣ مجتمع تبادل الخبرات
                   ListTile(

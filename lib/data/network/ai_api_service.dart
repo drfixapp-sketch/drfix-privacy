@@ -7,6 +7,25 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:google_generative_ai/google_generative_ai.dart';
 import 'package:dr_fix/data/models/diagnosis_contract_model.dart';
 
+/// قراءة مفتاح البيئة مع دعم مفتاح مخصص لكل مسار هندسي (مثل GROQ_KEY_REWINDING)
+/// والعودة التلقائية (Fallback) للمفتاح الرئيسي العام عند عدم توفر مفتاح مخصص.
+String resolveEnvKey(String baseKey, {String? trackSuffix}) {
+  if (trackSuffix != null && trackSuffix.trim().isNotEmpty) {
+    final suffix = trackSuffix.trim().toUpperCase();
+    final List<String> candidates = [];
+    if (baseKey.endsWith('_API_KEY')) {
+      final prefix = baseKey.substring(0, baseKey.length - '_API_KEY'.length);
+      candidates.add('${prefix}_KEY_$suffix');
+    }
+    candidates.add('${baseKey}_$suffix');
+    for (final candidate in candidates) {
+      final val = dotenv.env[candidate]?.trim() ?? '';
+      if (val.isNotEmpty) return val;
+    }
+  }
+  return dotenv.env[baseKey]?.trim() ?? '';
+}
+
 /// خدمة الاتصال بالشبكة لربط ومعالجة عمليات الذكاء الاصطناعي
 enum AiProvider { groq, openrouter, gemini }
 

@@ -49,7 +49,12 @@ class DiagnosticEngineNotifier extends StateNotifier<AsyncValue<DiagnosticReport
       final String encoded = jsonEncode(rawJsonResponse);
       debugPrint('RAW_DIAGNOSTIC_RESPONSE (first 300): ${encoded.substring(0, encoded.length > 300 ? 300 : encoded.length)}');
 
-      final parsedReport = DiagnosticReportModel.fromJson(encoded);
+      final parsedReport = DiagnosticReportModel.fromJson(encoded).copyWith(
+        deviceName: name,
+        categoryName: type,
+        deviceModel: model,
+        userProblemDescription: notes,
+      );
 
       // 🛡️ قفل الحد الأدنى للعرض (Minimum Display Duration Lock = 4 ثوانٍ) لمنع وميض الواجهة الخاطف
       final elapsed = stopwatch.elapsedMilliseconds;
