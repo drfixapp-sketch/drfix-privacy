@@ -1,9 +1,12 @@
 import 'dart:convert';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:dr_fix/data/models/diagnosis_contract_model.dart';
+import 'package:dr_fix/data/models/diagnostic_report_model.dart';
 import 'package:dr_fix/data/network/ai_api_service.dart';
 import 'package:dr_fix/data/services/history_service.dart';
 import 'package:dr_fix/data/repositories/publication_draft_repository.dart';
@@ -305,9 +308,66 @@ class AIReportState {
       deviceName: json['deviceName'] as String?,
       categoryName: json['categoryName'] as String?,
       dateStr: json['dateStr'] as String?,
+      currentCauseIndex: json['currentCauseIndex'] as int? ?? 0,
+      currentInspectionStep: json['currentInspectionStep'] as int? ?? 0,
+      diagnosisCompleted: json['diagnosisCompleted'] as bool? ?? false,
+      diagnosisSolved: json['diagnosisSolved'] as bool? ?? false,
       publicationDraft: json['publicationDraft'] != null
           ? PublicationDraft.fromJson(Map<String, dynamic>.from(json['publicationDraft'] as Map))
           : null,
+    );
+  }
+
+  /// تحويل التقرير المحفوظ إلى DiagnosticReportModel للعرض الكامل في DiagnosticReportView.
+  DiagnosticReportModel toDiagnosticReportModel({required bool isRtl}) {
+    final String primaryName = (isRtl ? partNameAr : partNameEn).trim().isNotEmpty
+        ? (isRtl ? partNameAr : partNameEn).trim()
+        : (deviceName?.trim().isNotEmpty == true
+            ? deviceName!.trim()
+            : (isRtl ? 'تقرير تشخيص محفوظ' : 'Saved Diagnostic Report'));
+
+    final String explanation = (isRtl ? reasoningNarrativeAr : reasoningNarrativeEn).trim().isNotEmpty
+        ? (isRtl ? reasoningNarrativeAr : reasoningNarrativeEn).trim()
+        : ((isRtl ? safetyWarningAr : statusWarningEn).trim().isNotEmpty
+            ? (isRtl ? safetyWarningAr : statusWarningEn).trim()
+            : (isRtl ? currentStatusAr : currentStatusEn).trim());
+
+    final causesMap = isRtl ? alternativeCausesAr : alternativeCausesEn;
+    final differentials = causesMap.entries
+        .map((e) => DifferentialDiagnosis(faultName: e.key, probability: e.value))
+        .toList();
+
+    final String safetyText = (isRtl ? safetyWarningAr : statusWarningEn).trim();
+    final List<String> oshaAlerts = safetyText.isNotEmpty ? [safetyText] : const [];
+
+    final List<String> actionable = steps
+        .map((s) {
+          final txt = (isRtl ? s.textAr : s.textEn).trim();
+          return txt.isEmpty ? '' : '${s.number}. $txt';
+        })
+        .where((s) => s.isNotEmpty)
+        .toList();
+
+    final List<String> parts = (isRtl ? suggestedPartsAr : suggestedPartsEn)
+        .where((p) => p.trim().isNotEmpty)
+        .toList();
+    if (parts.isEmpty && primaryName.isNotEmpty) {
+      parts.add(primaryName);
+    }
+
+    return DiagnosticReportModel(
+      primaryDiagnosis: PrimaryDiagnosis(
+        faultName: primaryName,
+        confidenceScore: confidenceRate,
+        mechanicalExplanation: explanation,
+      ),
+      differentialDiagnoses: differentials,
+      oshaSafetyAlerts: oshaAlerts,
+      dynamicRiskQuestions: const [],
+      actionableSteps: actionable,
+      potentialPartsToInspect: parts,
+      deviceName: deviceName,
+      categoryName: categoryName,
     );
   }
 }
@@ -2313,13 +2373,42 @@ final reportFilterChipProvider = StateProvider<String>((ref) => 'الكل');
 
 /// كلاس مخصص لإدارة سجل التشخيصات السابقة وحفظها محلياً في SharedPreferences بالتنسيق التسلسلي JSON
 class DiagnosisHistoryManager {
-  static const String _historyKey = 'dr_fix_diagnosis_history_v1';
+  static const String _legacyHistoryKey = 'dr_fix_diagnosis_history_v1';
+
+  static String _resolveScope(String? uid) {
+    if (uid != null && uid.trim().isNotEmpty) {
+      if (uid.startsWith('GUEST_') || uid == 'GUEST_USER') return 'guest';
+      return uid.trim();
+    }
+    if (Firebase.apps.isNotEmpty) {
+      final current = FirebaseAuth.instance.currentUser?.uid;
+      if (current != null && current.trim().isNotEmpty) {
+        return current.trim();
+      }
+    }
+    return 'guest';
+  }
+
+  static String scopedKey(String? uid) => '${_legacyHistoryKey}_${_resolveScope(uid)}';
+
+  /// ترحيل آمن للسجل القديم (غير المعزول) إلى المفتاح المعزول عند أول استخدام دون فقدان أي بيانات.
+  static Future<void> _migrateLegacyIfNeeded(SharedPreferences prefs, String targetKey) async {
+    if (!prefs.containsKey(targetKey) && prefs.containsKey(_legacyHistoryKey)) {
+      final legacyList = prefs.getStringList(_legacyHistoryKey);
+      if (legacyList != null && legacyList.isNotEmpty) {
+        await prefs.setStringList(targetKey, legacyList);
+      }
+      await prefs.remove(_legacyHistoryKey);
+    }
+  }
 
   /// استرداد قائمة السجلات السابقة مرتبة ترتيباً تنازلياً (الأحدث أولاً)
-  static Future<List<AIReportState>> getHistory() async {
+  static Future<List<AIReportState>> getHistory({String? uid}) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final List<String>? jsonList = prefs.getStringList(_historyKey);
+      final key = scopedKey(uid);
+      await _migrateLegacyIfNeeded(prefs, key);
+      final List<String>? jsonList = prefs.getStringList(key);
       if (jsonList == null) return [];
       return jsonList.map((str) {
         final Map<String, dynamic> map = jsonDecode(str) as Map<String, dynamic>;
@@ -2332,10 +2421,12 @@ class DiagnosisHistoryManager {
   }
 
   /// حفظ تقرير تشخيصي جديد في قائمة السجل
-  static Future<void> saveReportToHistory(AIReportState report) async {
+  static Future<void> saveReportToHistory(AIReportState report, {String? uid}) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final List<String> currentList = prefs.getStringList(_historyKey) ?? [];
+      final key = scopedKey(uid);
+      await _migrateLegacyIfNeeded(prefs, key);
+      final List<String> currentList = prefs.getStringList(key) ?? [];
       
       // تحويل التقرير إلى تنسيق JSON وسلسلة نصية
       final String reportJson = jsonEncode(report.toJson());
@@ -2356,7 +2447,7 @@ class DiagnosisHistoryManager {
 
       if (!exists) {
         currentList.insert(0, reportJson); // الإدخال في رأس القائمة ليكون الأحدث بالقمة
-        await prefs.setStringList(_historyKey, currentList);
+        await prefs.setStringList(key, currentList);
         debugPrint("Successfully saved report to diagnosis history.");
       }
     } catch (e) {
@@ -2365,10 +2456,12 @@ class DiagnosisHistoryManager {
   }
 
   /// حذف سجل معين بالكامل من القائمة
-  static Future<void> deleteReportFromHistory(AIReportState report) async {
+  static Future<void> deleteReportFromHistory(AIReportState report, {String? uid}) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final List<String> currentList = prefs.getStringList(_historyKey) ?? [];
+      final key = scopedKey(uid);
+      await _migrateLegacyIfNeeded(prefs, key);
+      final List<String> currentList = prefs.getStringList(key) ?? [];
       final List<String> updatedList = [];
 
       for (final item in currentList) {
@@ -2385,17 +2478,17 @@ class DiagnosisHistoryManager {
         }
       }
 
-      await prefs.setStringList(_historyKey, updatedList);
+      await prefs.setStringList(key, updatedList);
     } catch (e) {
       debugPrint("Error deleting report from history: $e");
     }
   }
 
-  /// مسح السجل بالكامل
-  static Future<void> clearHistory() async {
+  /// مسح السجل بالكامل للمستخدم الحالي
+  static Future<void> clearHistory({String? uid}) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.remove(_historyKey);
+      await prefs.remove(scopedKey(uid));
     } catch (e) {
       debugPrint("Error clearing history: $e");
     }

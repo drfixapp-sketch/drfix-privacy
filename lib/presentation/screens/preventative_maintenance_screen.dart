@@ -1,17 +1,27 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:dr_fix/core/localization/app_translations.dart';
 import 'package:dr_fix/main.dart';
 import 'package:dr_fix/presentation/widgets/custom_drawer.dart';
+import '../../data/models/diagnostic_report_model.dart';
 import '../../data/repositories/diagnostic_prompts.dart';
 
 class PreventativeMaintenanceScreen extends ConsumerWidget {
   final String faultName;
-  const PreventativeMaintenanceScreen({Key? key, required this.faultName}) : super(key: key);
+  final DiagnosticReportModel? report;
+  const PreventativeMaintenanceScreen({
+    Key? key,
+    required this.faultName,
+    this.report,
+  }) : super(key: key);
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final bool isRtl = ref.watch(localeProvider).languageCode == 'ar';
-    String _localeText(String ar, String en) => isRtl ? ar : en;
+    final locale = ref.watch(localeProvider);
+    final String lang = locale.languageCode;
+    final bool isRtl = isRtlLocale(locale);
+    String _localeText(String ar, String en, {String? ur, String? hi}) =>
+        AppTr.t(lang, ar: ar, en: en, ur: ur ?? en, hi: hi ?? en);
 
     final raw = DiagnosticPromptsRepository.lastRawResponse;
 
@@ -44,43 +54,58 @@ class PreventativeMaintenanceScreen extends ConsumerWidget {
     final shutdownSigns = getNestedList('operation_guide', 'shutdown_signs');
     final bool hasOperationGuide = startSteps.isNotEmpty || stopSteps.isNotEmpty || normalConditions.isNotEmpty || shutdownSigns.isNotEmpty;
 
-    // Section 2: Maintenance Program
-    final daily = getNestedList('maintenance_program', 'daily');
-    final weekly = getNestedList('maintenance_program', 'weekly');
-    final monthly = getNestedList('maintenance_program', 'monthly');
+    // Section 2: Maintenance Program (مع الرجوع لحقول التقرير المحفوظ عند غياب lastRawResponse)
+    final rawDaily = getNestedList('maintenance_program', 'daily');
+    final rawWeekly = getNestedList('maintenance_program', 'weekly');
+    final rawMonthly = getNestedList('maintenance_program', 'monthly');
+    final daily = rawDaily.isNotEmpty ? rawDaily : (report?.maintenanceDaily ?? const []);
+    final weekly = rawWeekly.isNotEmpty ? rawWeekly : (report?.maintenanceWeekly ?? const []);
+    final monthly = rawMonthly.isNotEmpty ? rawMonthly : (report?.maintenanceMonthly ?? const []);
     final semiAnnual = getNestedList('maintenance_program', 'semi_annual');
     final annual = getNestedList('maintenance_program', 'annual');
     final bool hasMaintenance = daily.isNotEmpty || weekly.isNotEmpty || monthly.isNotEmpty || semiAnnual.isNotEmpty || annual.isNotEmpty;
 
     // Section 3: Operating Errors
-    final operatingErrors = getList('operating_errors');
+    final rawErrors = getList('operating_errors');
+    final operatingErrors = rawErrors.isNotEmpty ? rawErrors : (report?.operatingErrors ?? const []);
     final bool hasErrors = operatingErrors.isNotEmpty;
 
     // Section 4: Longevity Recommendations
-    final longevity = getList('longevity_recommendations');
+    final rawLongevity = getList('longevity_recommendations');
+    final longevity = rawLongevity.isNotEmpty ? rawLongevity : (report?.longevityRecommendations ?? const []);
     final bool hasLongevity = longevity.isNotEmpty;
 
     final String placeholderText = _localeText(
       'لم تتوفر معلومات كافية لإنشاء هذا القسم لهذه الحالة.',
       'Not enough information available to generate this section for this case.',
+      ur: 'اس کیس کے لیے یہ سیکشن تیار کرنے کے لیے کافی معلومات دستیاب نہیں ہیں۔',
+      hi: 'इस मामले के लिए यह अनुभाग बनाने हेतु पर्याप्त जानकारी उपलब्ध नहीं है।',
     );
 
     return Directionality(
       textDirection: isRtl ? TextDirection.rtl : TextDirection.ltr,
       child: Scaffold(
-        backgroundColor: Colors.white,
+        backgroundColor: const Color(0xFFF8FAFC),
         drawer: const CustomAppDrawer(),
         appBar: AppBar(
-          title: Text(_localeText('إرشادات الصيانة الوقائية', 'Preventative Maintenance Guidance'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Colors.black87)),
-          backgroundColor: Colors.transparent,
-          elevation: 0,
+          title: Text(
+            _localeText(
+              'إرشادات الصيانة الوقائية',
+              'Preventative Maintenance Guidance',
+              ur: 'احتیاطی دیکھ بھال کی رہنمائی',
+              hi: 'निवारक रखरखाव मार्गदर्शन',
+            ),
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Color(0xFF0F75BC)),
+          ),
+          backgroundColor: Colors.white,
+          elevation: 0.5,
           centerTitle: true,
-          iconTheme: const IconThemeData(color: Colors.black87),
+          iconTheme: const IconThemeData(color: Color(0xFF1E293B)),
         ),
         body: SafeArea(
           child: Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 450),
+              constraints: const BoxConstraints(maxWidth: 680),
               child: SingleChildScrollView(
                 padding: const EdgeInsets.all(16.0),
                 child: Column(

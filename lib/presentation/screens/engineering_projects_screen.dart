@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:dr_fix/core/localization/app_translations.dart';
 import 'package:dr_fix/data/models/engineering_project_model.dart';
 import 'package:dr_fix/data/network/ai_api_service.dart';
 import 'package:dr_fix/data/services/pdf_export_service.dart';
@@ -20,7 +21,8 @@ import 'package:dr_fix/presentation/screens/procurement_and_companies_screen.dar
 import 'package:dr_fix/presentation/widgets/custom_drawer.dart';
 
 class EngineeringProjectsScreen extends ConsumerStatefulWidget {
-  const EngineeringProjectsScreen({Key? key}) : super(key: key);
+  final String? initialProjectId;
+  const EngineeringProjectsScreen({Key? key, this.initialProjectId}) : super(key: key);
 
   @override
   ConsumerState<EngineeringProjectsScreen> createState() =>
@@ -90,7 +92,7 @@ class _EngineeringProjectsScreenState
 
   Future<void> _loadInitialProjects() async {
     final loaded = await ProjectStorageService.loadProjects();
-    final activeId = await ProjectStorageService.loadActiveProjectId();
+    final activeId = widget.initialProjectId ?? await ProjectStorageService.loadActiveProjectId();
 
     List<EngineeringProjectModel> list = loaded;
     EngineeringProjectModel active;
@@ -158,9 +160,19 @@ class _EngineeringProjectsScreenState
     await ProjectStorageService.upsertProject(updated);
   }
 
+  String get _lang => ref.read(localeProvider).languageCode;
+
+  String _tr(String ar, String en, String ur, String hi) =>
+      AppTr.t(_lang, ar: ar, en: en, ur: ur, hi: hi);
+
   Future<void> _createNewProject(bool isRtl) async {
     final fresh = EngineeringProjectModel.createDefault(
-      name: isRtl ? 'مشروع جديد ${_projects.length + 1}' : 'New Project ${_projects.length + 1}',
+      name: _tr(
+        'مشروع جديد ${_projects.length + 1}',
+        'New Project ${_projects.length + 1}',
+        'نیا پروجیکٹ ${_projects.length + 1}',
+        'नई परियोजना ${_projects.length + 1}',
+      ),
     );
     await _updateActiveProject(fresh);
     _syncControllersFromProject(fresh);
@@ -234,7 +246,7 @@ class _EngineeringProjectsScreenState
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(ctx),
-                child: Text(isRtl ? 'إغلاق' : 'Close', style: const TextStyle(color: Colors.grey)),
+                child: Text(_tr('إغلاق', 'Close', 'بند کریں', 'बंद करें'), style: const TextStyle(color: Colors.grey)),
               ),
               ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
@@ -244,7 +256,7 @@ class _EngineeringProjectsScreenState
                 ),
                 icon: const Icon(Icons.login_rounded, size: 16),
                 label: Text(
-                  isRtl ? 'تسجيل الدخول الآن' : 'Sign In Now',
+                  _tr('تسجيل الدخول الآن', 'Sign In Now', 'ابھی سائن ان کریں', 'अभी साइन इन करें'),
                   style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, fontFamily: 'Tajawal'),
                 ),
                 onPressed: () {
@@ -282,6 +294,15 @@ class _EngineeringProjectsScreenState
           ? dotenv.env['OPENROUTER_MODEL']!.trim()
           : 'openai/gpt-4o-mini';
 
+      final lang = ref.read(localeProvider).languageCode;
+      final targetLang = AppTr.t(
+        lang,
+        ar: 'العربية الهندسية الواضحة',
+        en: 'Clear Technical English',
+        ur: 'واضح تکنیکی اردو (Urdu)',
+        hi: 'स्पष्ट तकनीकी हिंदी (Hindi)',
+      );
+
       final prompt = '''
 أنت مدير مشاريع هندسية ومهندس تخطيط لدى Dr. Fix.
 أعدّ دراسة هندسية موجزة وعملية للمشروع التالي:
@@ -295,7 +316,7 @@ class _EngineeringProjectsScreenState
 3. متطلبات السلامة المهنية والبيئية (HSE)
 4. أهم 5 بنود مقترحة لجدول الكميات (BOQ) مع الوحدة.
 
-اللغة المطلوبة: ${isRtl ? 'العربية الهندسية الواضحة' : 'Clear Technical English'}.
+اللغة المطلوبة: $targetLang.
 ''';
 
       String? result;
@@ -365,7 +386,7 @@ class _EngineeringProjectsScreenState
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             backgroundColor: Colors.red.shade700,
-            content: Text(isRtl ? 'حدث خطأ: $e' : 'Error: $e'),
+            content: Text(_tr('حدث خطأ: $e', 'Error: $e', 'خرابی: $e', 'त्रुटि: $e')),
           ),
         );
       }
@@ -385,6 +406,7 @@ class _EngineeringProjectsScreenState
       await PdfExportService.exportAndShareEngineeringProjectReport(
         p,
         isRtl,
+        langCode: ref.read(localeProvider).languageCode,
         sharePositionOrigin: origin,
       );
     } catch (e) {
@@ -392,7 +414,7 @@ class _EngineeringProjectsScreenState
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             backgroundColor: Colors.red.shade700,
-            content: Text(isRtl ? 'تعذر تصدير التقرير: $e' : 'PDF export failed: $e'),
+            content: Text(_tr('تعذر تصدير التقرير: $e', 'PDF export failed: $e', 'PDF ایکسپورٹ ناکام رہا: $e', 'PDF निर्यात विफल रहा: $e')),
           ),
         );
       }
@@ -403,7 +425,9 @@ class _EngineeringProjectsScreenState
 
   @override
   Widget build(BuildContext context) {
-    final bool isRtl = ref.watch(localeProvider).languageCode == 'ar';
+    final locale = ref.watch(localeProvider);
+    final lang = locale.languageCode;
+    final bool isRtl = isRtlLocale(locale);
     final project = _activeProject;
 
     return Directionality(
@@ -432,7 +456,13 @@ class _EngineeringProjectsScreenState
               ),
               const SizedBox(width: 8),
               Text(
-                isRtl ? 'المشاريع الهندسية' : 'Engineering Projects',
+                AppTr.t(
+                  lang,
+                  ar: 'المشاريع الهندسية',
+                  en: 'Engineering Projects',
+                  ur: 'انجینئرنگ پروجیکٹس',
+                  hi: 'इंजीनियरिंग प्रोजेक्ट्स',
+                ),
                 style: const TextStyle(
                   fontSize: 15.5,
                   fontWeight: FontWeight.w800,
@@ -455,10 +485,10 @@ class _EngineeringProjectsScreenState
               fontFamily: 'Tajawal',
             ),
             tabs: [
-              Tab(text: isRtl ? '1. المشروع' : '1. Setup'),
-              Tab(text: isRtl ? '2. الدراسة وBOQ' : '2. Scope & BOQ'),
-              Tab(text: isRtl ? '3. الميزانية والمدة' : '3. Budget & Time'),
-              Tab(text: isRtl ? '4. الفحص والتسليم' : '4. QA & PDF'),
+              Tab(text: _tr('1. المشروع', '1. Setup', '1. سیٹ اپ', '1. सेटअप')),
+              Tab(text: _tr('2. الدراسة وBOQ', '2. Scope & BOQ', '2. اسکوپ اور BOQ', '2. स्कोप और BOQ')),
+              Tab(text: _tr('3. الميزانية والمدة', '3. Budget & Time', '3. بجٹ اور وقت', '3. बजट और समय')),
+              Tab(text: _tr('4. الفحص والتسليم', '4. QA & PDF', '4. معیار اور PDF', '4. गुणवत्ता और PDF')),
             ],
           ),
         ),
@@ -523,7 +553,7 @@ class _EngineeringProjectsScreenState
                     items: _projects.map((p) {
                       final label = p.name.trim().isNotEmpty
                           ? p.name.trim()
-                          : (isRtl ? 'مشروع بدون اسم' : 'Untitled Project');
+                          : _tr('مشروع بدون اسم', 'Untitled Project', 'بے نام پروجیکٹ', 'शीर्षकहीन परियोजना');
                       return DropdownMenuItem<String>(
                         value: p.id,
                         child: Text(label, overflow: TextOverflow.ellipsis),
@@ -542,12 +572,12 @@ class _EngineeringProjectsScreenState
                 ),
               ),
               IconButton(
-                tooltip: isRtl ? 'مشروع جديد' : 'New Project',
+                tooltip: _tr('مشروع جديد', 'New Project', 'نیا پروجیکٹ', 'नई परियोजना'),
                 icon: const Icon(Icons.add_circle_outline_rounded, color: _brandBlue),
                 onPressed: () => _createNewProject(isRtl),
               ),
               IconButton(
-                tooltip: isRtl ? 'حذف المشروع' : 'Delete Project',
+                tooltip: _tr('حذف المشروع', 'Delete Project', 'پروجیکٹ حذف کریں', 'परियोजना हटाएं'),
                 icon: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent),
                 onPressed: () => _deleteCurrentProject(isRtl),
               ),
@@ -558,7 +588,7 @@ class _EngineeringProjectsScreenState
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                isRtl ? 'نسبة إنجاز المشروع' : 'Project Completion',
+                _tr('نسبة إنجاز المشروع', 'Project Completion', 'پروجیکٹ کی تکمیل', 'परियोजना पूर्णता'),
                 style: const TextStyle(fontSize: 11, color: Color(0xFF64748B), fontWeight: FontWeight.w600),
               ),
               Text(
@@ -590,13 +620,13 @@ class _EngineeringProjectsScreenState
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       child: _CardShell(
         icon: Icons.domain_rounded,
-        title: isRtl ? 'بيانات المشروع والقطاع' : 'Project Setup & Sector',
+        title: _tr('بيانات المشروع والقطاع', 'Project Setup & Sector', 'پروجیکٹ سیٹ اپ اور شعبہ', 'परियोजना सेटअप और क्षेत्र'),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             DropdownButtonFormField<ProjectSector>(
               value: project.sector,
-              decoration: _inputDecoration(isRtl ? 'قطاع المشروع' : 'Project Sector'),
+              decoration: _inputDecoration(_tr('قطاع المشروع', 'Project Sector', 'پروجیکٹ کا شعبہ', 'परियोजना क्षेत्र')),
               style: const TextStyle(fontSize: 13, color: Color(0xFF1E293B), fontFamily: 'Tajawal'),
               items: ProjectSector.values
                   .map(
@@ -619,13 +649,13 @@ class _EngineeringProjectsScreenState
             const SizedBox(height: 12),
             TextField(
               controller: _nameCtrl,
-              decoration: _inputDecoration(isRtl ? 'اسم المشروع' : 'Project Name'),
+              decoration: _inputDecoration(_tr('اسم المشروع', 'Project Name', 'پروجیکٹ کا نام', 'परियोजना का नाम')),
               onChanged: (v) => _updateActiveProject(project.copyWith(name: v)),
             ),
             const SizedBox(height: 12),
             TextField(
               controller: _locationCtrl,
-              decoration: _inputDecoration(isRtl ? 'الموقع / المدينة' : 'Location / City'),
+              decoration: _inputDecoration(_tr('الموقع / المدينة', 'Location / City', 'مقام / شہر', 'स्थान / शहर')),
               onChanged: (v) => _updateActiveProject(project.copyWith(location: v)),
             ),
             const SizedBox(height: 12),
@@ -635,7 +665,7 @@ class _EngineeringProjectsScreenState
                   flex: 2,
                   child: TextField(
                     controller: _engineerCtrl,
-                    decoration: _inputDecoration(isRtl ? 'المهندس المسؤول' : 'Lead Engineer'),
+                    decoration: _inputDecoration(_tr('المهندس المسؤول', 'Lead Engineer', 'ذمہ دار انجینئر', 'मुख्य इंजीनियर')),
                     onChanged: (v) => _updateActiveProject(project.copyWith(leadEngineer: v)),
                   ),
                 ),
@@ -643,7 +673,7 @@ class _EngineeringProjectsScreenState
                 Expanded(
                   child: TextField(
                     controller: _versionCtrl,
-                    decoration: _inputDecoration(isRtl ? 'الإصدار' : 'Version'),
+                    decoration: _inputDecoration(_tr('الإصدار', 'Version', 'ورژن', 'संस्करण')),
                     onChanged: (v) => _updateActiveProject(project.copyWith(version: v)),
                   ),
                 ),
@@ -673,7 +703,7 @@ class _EngineeringProjectsScreenState
         children: [
           _CardShell(
             icon: Icons.auto_awesome_rounded,
-            title: isRtl ? 'الدراسة الهندسية الذكية (Scope & WBS)' : 'AI Study (Scope & WBS)',
+            title: _tr('الدراسة الهندسية الذكية (Scope & WBS)', 'AI Study (Scope & WBS)', 'AI انجینئرنگ اسٹڈی (Scope & WBS)', 'AI इंजीनियरिंग अध्ययन (Scope & WBS)'),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -684,9 +714,12 @@ class _EngineeringProjectsScreenState
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(
-                    isRtl
-                        ? 'تنبيه: مخرجات الذكاء الاصطناعي تقديرية واسترشادية فقط وتخضع لمراجعة المهندس المختص.'
-                        : 'Notice: AI outputs are advisory estimates only and require qualified engineer review.',
+                    _tr(
+                      'تنبيه: مخرجات الذكاء الاصطناعي تقديرية واسترشادية فقط وتخضع لمراجعة المهندس المختص.',
+                      'Notice: AI outputs are advisory estimates only and require qualified engineer review.',
+                      'انتباہ: AI کے نتائج صرف تخمینی اور رہنمائی کے لیے ہیں اور مستند انجینئر کے جائزے کے تابع ہیں۔',
+                      'सूचना: AI आउटपुट केवल सलाहकार अनुमान हैं और योग्य इंजीनियर की समीक्षा के अधीन हैं।',
+                    ),
                     style: const TextStyle(fontSize: 11, color: Color(0xFF92400E), fontWeight: FontWeight.w600),
                   ),
                 ),
@@ -709,7 +742,12 @@ class _EngineeringProjectsScreenState
                           )
                         : const Icon(Icons.auto_awesome_rounded, size: 18),
                     label: Text(
-                      isRtl ? 'توليد الدراسة الهندسية بالذكاء الاصطناعي' : 'Generate AI Engineering Study',
+                      _tr(
+                        'توليد الدراسة الهندسية بالذكاء الاصطناعي',
+                        'Generate AI Engineering Study',
+                        'AI انجینئرنگ اسٹڈی تیار کریں',
+                        'AI इंजीनियरिंग अध्ययन जनरेट करें',
+                      ),
                       style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
                     ),
                   ),
@@ -719,7 +757,12 @@ class _EngineeringProjectsScreenState
                   controller: _studyCtrl,
                   maxLines: 6,
                   decoration: _inputDecoration(
-                    isRtl ? 'نص الدراسة الهندسية (قابل للتعديل)' : 'Engineering Study (Editable)',
+                    _tr(
+                      'نص الدراسة الهندسية (قابل للتعديل)',
+                      'Engineering Study (Editable)',
+                      'انجینئرنگ اسٹڈی کا متن (قابلِ تدوین)',
+                      'इंजीनियरिंग अध्ययन पाठ (संपादन योग्य)',
+                    ),
                   ),
                   onChanged: (v) => _updateActiveProject(project.copyWith(aiStudyText: v)),
                 ),
@@ -729,7 +772,12 @@ class _EngineeringProjectsScreenState
           const SizedBox(height: 14),
           _CardShell(
             icon: Icons.list_alt_rounded,
-            title: isRtl ? 'جدول الكميات التفاعلي (BOQ)' : 'Editable Bill of Quantities (BOQ)',
+            title: _tr(
+              'جدول الكميات التفاعلي (BOQ)',
+              'Editable Bill of Quantities (BOQ)',
+              'قابلِ تدوین بل آف کوانٹیٹیز (BOQ)',
+              'संपादन योग्य मात्रा विवरण (BOQ)',
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -737,7 +785,12 @@ class _EngineeringProjectsScreenState
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 10),
                     child: Text(
-                      isRtl ? 'لا توجد بنود كميات بعد. أضف أول بند.' : 'No BOQ items yet. Add your first item.',
+                      _tr(
+                        'لا توجد بنود كميات بعد. أضف أول بند.',
+                        'No BOQ items yet. Add your first item.',
+                        'ابھی تک کوئی BOQ آئٹم نہیں۔ پہلا آئٹم شامل کریں۔',
+                        'अभी तक कोई BOQ आइटम नहीं है। पहला आइटम जोड़ें।',
+                      ),
                       style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
                     ),
                   )
@@ -801,7 +854,7 @@ class _EngineeringProjectsScreenState
                         ),
                         onPressed: () => _showBoqItemDialog(project, isRtl),
                         icon: const Icon(Icons.add_rounded, size: 18),
-                        label: Text(isRtl ? 'إضافة بند BOQ' : 'Add BOQ Item',
+                        label: Text(_tr('إضافة بند BOQ', 'Add BOQ Item', 'BOQ آئٹم شامل کریں', 'BOQ आइटम जोड़ें'),
                             style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                       ),
                     ),
@@ -831,7 +884,7 @@ class _EngineeringProjectsScreenState
                           );
                         },
                         icon: const Icon(Icons.store_mall_directory_rounded, size: 18),
-                        label: Text(isRtl ? 'بحث عن المواد' : 'Find Materials',
+                        label: Text(_tr('بحث عن المواد', 'Find Materials', 'مواد تلاش کریں', 'सामग्री खोजें'),
                             style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                       ),
                     ),
@@ -852,7 +905,7 @@ class _EngineeringProjectsScreenState
   }) async {
     final nameCtrl = TextEditingController(text: existing?.name ?? '');
     final qtyCtrl = TextEditingController(text: existing?.quantity.toString() ?? '1');
-    final unitCtrl = TextEditingController(text: existing?.unit ?? (isRtl ? 'قطعة' : 'pcs'));
+    final unitCtrl = TextEditingController(text: existing?.unit ?? _tr('قطعة', 'pcs', 'عدد', 'नग'));
     final specCtrl = TextEditingController(text: existing?.specification ?? '');
     final notesCtrl = TextEditingController(text: existing?.notes ?? '');
 
@@ -861,15 +914,15 @@ class _EngineeringProjectsScreenState
       builder: (ctx) => AlertDialog(
         title: Text(
           existing == null
-              ? (isRtl ? 'إضافة بند BOQ' : 'Add BOQ Item')
-              : (isRtl ? 'تعديل بند BOQ' : 'Edit BOQ Item'),
+              ? _tr('إضافة بند BOQ', 'Add BOQ Item', 'BOQ آئٹم شامل کریں', 'BOQ आइटम जोड़ें')
+              : _tr('تعديل بند BOQ', 'Edit BOQ Item', 'BOQ آئٹم میں ترمیم کریں', 'BOQ आइटम संपादित करें'),
           style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
         ),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              TextField(controller: nameCtrl, decoration: _inputDecoration(isRtl ? 'اسم المادة / البند' : 'Material / Item Name')),
+              TextField(controller: nameCtrl, decoration: _inputDecoration(_tr('اسم المادة / البند', 'Material / Item Name', 'مواد / آئٹم کا نام', 'सामग्री / आइटम का नाम'))),
               const SizedBox(height: 8),
               Row(
                 children: [
@@ -877,32 +930,32 @@ class _EngineeringProjectsScreenState
                     child: TextField(
                       controller: qtyCtrl,
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      decoration: _inputDecoration(isRtl ? 'الكمية' : 'Qty'),
+                      decoration: _inputDecoration(_tr('الكمية', 'Qty', 'مقدار', 'मात्रा')),
                     ),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
-                    child: TextField(controller: unitCtrl, decoration: _inputDecoration(isRtl ? 'الوحدة' : 'Unit')),
+                    child: TextField(controller: unitCtrl, decoration: _inputDecoration(_tr('الوحدة', 'Unit', 'یونٹ', 'इकाई'))),
                   ),
                 ],
               ),
               const SizedBox(height: 8),
-              TextField(controller: specCtrl, decoration: _inputDecoration(isRtl ? 'الوصف / المواصفات' : 'Description / Spec')),
+              TextField(controller: specCtrl, decoration: _inputDecoration(_tr('الوصف / المواصفات', 'Description / Spec', 'تفصیل / خصوصیات', 'विवरण / विनिर्देश'))),
               const SizedBox(height: 8),
               TextField(
                 controller: notesCtrl,
                 maxLines: 2,
-                decoration: _inputDecoration(isRtl ? 'ملاحظات' : 'Notes'),
+                decoration: _inputDecoration(_tr('ملاحظات', 'Notes', 'نوٹس', 'नोट्स')),
               ),
             ],
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(isRtl ? 'إلغاء' : 'Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(_tr('إلغاء', 'Cancel', 'منسوخ کریں', 'रद्द करें'))),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: _brandBlue, foregroundColor: Colors.white),
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text(isRtl ? 'حفظ' : 'Save'),
+            child: Text(_tr('حفظ', 'Save', 'محفوظ کریں', 'सहेजें')),
           ),
         ],
       ),
@@ -941,13 +994,13 @@ class _EngineeringProjectsScreenState
         children: [
           _CardShell(
             icon: Icons.payments_rounded,
-            title: isRtl ? 'حاسبة الميزانية (Offline)' : 'Offline Budget Calculator',
+            title: _tr('حاسبة الميزانية (Offline)', 'Offline Budget Calculator', 'آف لائن بجٹ کیلکولیٹر', 'ऑफ़लाइन बजट कैलकुलेटर'),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 DropdownButtonFormField<String>(
                   value: project.currency,
-                  decoration: _inputDecoration(isRtl ? 'العملة' : 'Currency'),
+                  decoration: _inputDecoration(_tr('العملة', 'Currency', 'کرنسی', 'मुद्रा')),
                   items: const ['SAR', 'USD', 'JOD', 'AED', 'EGP', 'EUR']
                       .map((c) => DropdownMenuItem(value: c, child: Text(c)))
                       .toList(),
@@ -962,7 +1015,7 @@ class _EngineeringProjectsScreenState
                       child: TextField(
                         controller: _materialsCtrl,
                         keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        decoration: _inputDecoration(isRtl ? 'المواد' : 'Materials'),
+                        decoration: _inputDecoration(_tr('المواد', 'Materials', 'مواد', 'सामग्री')),
                         onChanged: (v) => _updateActiveProject(
                           project.copyWith(materialsCost: double.tryParse(v) ?? 0),
                         ),
@@ -973,7 +1026,7 @@ class _EngineeringProjectsScreenState
                       child: TextField(
                         controller: _laborCtrl,
                         keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        decoration: _inputDecoration(isRtl ? 'العمالة' : 'Labor'),
+                        decoration: _inputDecoration(_tr('العمالة', 'Labor', 'مزدوری', 'श्रम')),
                         onChanged: (v) => _updateActiveProject(
                           project.copyWith(laborCost: double.tryParse(v) ?? 0),
                         ),
@@ -988,7 +1041,7 @@ class _EngineeringProjectsScreenState
                       child: TextField(
                         controller: _equipmentCtrl,
                         keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        decoration: _inputDecoration(isRtl ? 'المعدات والنقل' : 'Equipment'),
+                        decoration: _inputDecoration(_tr('المعدات والنقل', 'Equipment', 'آلات اور نقل و حمل', 'उपकरण')),
                         onChanged: (v) => _updateActiveProject(
                           project.copyWith(equipmentCost: double.tryParse(v) ?? 0),
                         ),
@@ -999,7 +1052,7 @@ class _EngineeringProjectsScreenState
                       child: TextField(
                         controller: _contingencyCtrl,
                         keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        decoration: _inputDecoration(isRtl ? 'الطوارئ (%)' : 'Contingency (%)'),
+                        decoration: _inputDecoration(_tr('الطوارئ (%)', 'Contingency (%)', 'ہنگامی (%)', 'आकस्मिकता (%)')),
                         onChanged: (v) => _updateActiveProject(
                           project.copyWith(contingencyPercent: double.tryParse(v) ?? 0),
                         ),
@@ -1018,15 +1071,15 @@ class _EngineeringProjectsScreenState
                   child: Column(
                     children: [
                       _summaryRow(
-                        isRtl ? 'المجموع الفرعي' : 'Subtotal',
+                        _tr('المجموع الفرعي', 'Subtotal', 'ذیلی مجموعہ', 'उप-योग'),
                         '${project.subtotalCost.toStringAsFixed(2)} ${project.currency}',
                       ),
                       _summaryRow(
-                        isRtl ? 'احتياطي الطوارئ' : 'Contingency',
+                        _tr('احتياطي الطوارئ', 'Contingency', 'ہنگامی ریزرو', 'आकस्मिकता रिजर्व'),
                         '${project.contingencyAmount.toStringAsFixed(2)} ${project.currency}',
                       ),
                       _summaryRow(
-                        isRtl ? 'الإجمالي التقديري' : 'Total Budget',
+                        _tr('الإجمالي التقديري', 'Total Budget', 'کل تخمینہ بجٹ', 'कुल अनुमानित बजट'),
                         '${project.totalBudget.toStringAsFixed(2)} ${project.currency}',
                         highlight: true,
                       ),
@@ -1039,7 +1092,7 @@ class _EngineeringProjectsScreenState
           const SizedBox(height: 14),
           _CardShell(
             icon: Icons.schedule_rounded,
-            title: isRtl ? 'المدة الزمنية وساعات العمل' : 'Timeline & Man-Hours',
+            title: _tr('المدة الزمنية وساعات العمل', 'Timeline & Man-Hours', 'ٹائم لائن اور کام کے گھنٹے', 'समयरेखा और मानव-घंटे'),
             child: Column(
               children: [
                 Row(
@@ -1049,7 +1102,7 @@ class _EngineeringProjectsScreenState
                         controller: _manHoursCtrl,
                         keyboardType: const TextInputType.numberWithOptions(decimal: true),
                         decoration: _inputDecoration(
-                          isRtl ? 'إجمالي ساعات العمل (Man-Hours)' : 'Total Man-Hours',
+                          _tr('إجمالي ساعات العمل (Man-Hours)', 'Total Man-Hours', 'کل کام کے گھنٹے', 'कुल मानव-घंटे'),
                         ),
                         onChanged: (v) {
                           final mh = double.tryParse(v) ?? 0;
@@ -1068,7 +1121,7 @@ class _EngineeringProjectsScreenState
                         controller: _teamSizeCtrl,
                         keyboardType: TextInputType.number,
                         decoration: _inputDecoration(
-                          isRtl ? 'عدد العمال/الفنيين' : 'Team Size',
+                          _tr('عدد العمال/الفنيين', 'Team Size', 'ٹیم کا سائز', 'टीम का आकार'),
                         ),
                         onChanged: (v) {
                           final ts = (int.tryParse(v) ?? 1).clamp(1, 500);
@@ -1092,7 +1145,7 @@ class _EngineeringProjectsScreenState
                       child: TextField(
                         controller: _dailyHoursCtrl,
                         keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        decoration: _inputDecoration(isRtl ? 'ساعات/يوم' : 'Hours/Day'),
+                        decoration: _inputDecoration(_tr('ساعات/يوم', 'Hours/Day', 'گھنٹے/دن', 'घंटे/दिन')),
                         onChanged: (v) {
                           final dh = (double.tryParse(v) ?? 8).clamp(0.5, 24.0);
                           final denom = project.teamSize * dh;
@@ -1111,7 +1164,7 @@ class _EngineeringProjectsScreenState
                       child: TextField(
                         controller: _weeklyDaysCtrl,
                         keyboardType: TextInputType.number,
-                        decoration: _inputDecoration(isRtl ? 'أيام/أسبوع' : 'Days/Week'),
+                        decoration: _inputDecoration(_tr('أيام/أسبوع', 'Days/Week', 'دن/ہفتہ', 'दिन/सप्ताह')),
                         onChanged: (v) => _updateActiveProject(
                           project.copyWith(weeklyDays: int.tryParse(v) ?? 6),
                         ),
@@ -1126,7 +1179,7 @@ class _EngineeringProjectsScreenState
                       child: TextField(
                         controller: _estDaysCtrl,
                         keyboardType: TextInputType.number,
-                        decoration: _inputDecoration(isRtl ? 'المدة التقديرية (أيام)' : 'Est. Days'),
+                        decoration: _inputDecoration(_tr('المدة التقديرية (أيام)', 'Est. Days', 'تخمینی دن', 'अनुमानित दिन')),
                         onChanged: (v) => _updateActiveProject(
                           project.copyWith(estimatedDays: int.tryParse(v) ?? 0),
                         ),
@@ -1137,7 +1190,7 @@ class _EngineeringProjectsScreenState
                       child: TextField(
                         controller: _actDaysCtrl,
                         keyboardType: TextInputType.number,
-                        decoration: _inputDecoration(isRtl ? 'المدة الفعلية (أيام)' : 'Actual Days'),
+                        decoration: _inputDecoration(_tr('المدة الفعلية (أيام)', 'Actual Days', 'حقیقی دن', 'वास्तविक दिन')),
                         onChanged: (v) => _updateActiveProject(
                           project.copyWith(actualDays: int.tryParse(v) ?? 0),
                         ),
@@ -1147,17 +1200,20 @@ class _EngineeringProjectsScreenState
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  isRtl
-                      ? 'المعادلة: ${project.totalManHours.toStringAsFixed(0)} ÷ (${project.teamSize} × ${project.dailyHours.toStringAsFixed(1)}) = ${project.estimatedDays} يوم عمل تقديري'
-                      : 'Formula: ${project.totalManHours.toStringAsFixed(0)} ÷ (${project.teamSize} × ${project.dailyHours.toStringAsFixed(1)}) = ${project.estimatedDays} est. days',
+                  _tr(
+                    'المعادلة: ${project.totalManHours.toStringAsFixed(0)} ÷ (${project.teamSize} × ${project.dailyHours.toStringAsFixed(1)}) = ${project.estimatedDays} يوم عمل تقديري',
+                    'Formula: ${project.totalManHours.toStringAsFixed(0)} ÷ (${project.teamSize} × ${project.dailyHours.toStringAsFixed(1)}) = ${project.estimatedDays} est. days',
+                    'فارمولا: ${project.totalManHours.toStringAsFixed(0)} ÷ (${project.teamSize} × ${project.dailyHours.toStringAsFixed(1)}) = ${project.estimatedDays} تخمینی دن',
+                    'सूत्र: ${project.totalManHours.toStringAsFixed(0)} ÷ (${project.teamSize} × ${project.dailyHours.toStringAsFixed(1)}) = ${project.estimatedDays} अनुमानित दिन',
+                  ),
                   style: const TextStyle(fontSize: 11, color: _brandBlue, fontWeight: FontWeight.w600),
                 ),
                 if (project.actualDays > 0) ...[
                   const SizedBox(height: 6),
                   Text(
                     varianceDays > 0
-                        ? (isRtl ? 'تجاوز عن المقدر بـ $varianceDays يوم' : 'Over estimate by $varianceDays days')
-                        : (isRtl ? 'ضمن الخطة الزمنية (${varianceDays.abs()} يوم وفر)' : 'On/Ahead of schedule (${varianceDays.abs()}d)'),
+                        ? _tr('تجاوز عن المقدر بـ $varianceDays يوم', 'Over estimate by $varianceDays days', 'تخمینے سے $varianceDays دن زیادہ', 'अनुमान से $varianceDays दिन अधिक')
+                        : _tr('ضمن الخطة الزمنية (${varianceDays.abs()} يوم وفر)', 'On/Ahead of schedule (${varianceDays.abs()}d)', 'شیڈول کے مطابق (${varianceDays.abs()} دن بچت)', 'समय पर/समय से आगे (${varianceDays.abs()} दिन)'),
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.bold,
@@ -1184,7 +1240,7 @@ class _EngineeringProjectsScreenState
         children: [
           _CardShell(
             icon: Icons.fact_check_rounded,
-            title: isRtl ? 'قوائم الفحص والتحقق (3 مراحل)' : 'Inspection Checklists (3 Stages)',
+            title: _tr('قوائم الفحص والتحقق (3 مراحل)', 'Inspection Checklists (3 Stages)', 'معائنہ چیک لسٹ (3 مراحل)', 'निरीक्षण चेकलिस्ट (3 चरण)'),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: ChecklistStage.values.map((stage) {
@@ -1208,7 +1264,7 @@ class _EngineeringProjectsScreenState
           const SizedBox(height: 14),
           _CardShell(
             icon: Icons.report_problem_rounded,
-            title: isRtl ? 'سجل الملاحظات الفنية (Punch List / NCR)' : 'Punch List / NCR Log',
+            title: _tr('سجل الملاحظات الفنية (Punch List / NCR)', 'Punch List / NCR Log', 'پنچ لسٹ / NCR لاگ', 'पंच लिस्ट / NCR लॉग'),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -1216,7 +1272,7 @@ class _EngineeringProjectsScreenState
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 8),
                     child: Text(
-                      isRtl ? 'لا توجد ملاحظات مسجلة حالياً.' : 'No punch items logged yet.',
+                      _tr('لا توجد ملاحظات مسجلة حالياً.', 'No punch items logged yet.', 'ابھی تک کوئی پنچ آئٹم درج نہیں۔', 'अभी तक कोई पंच आइटम दर्ज नहीं है।'),
                       style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
                     ),
                   )
@@ -1287,7 +1343,7 @@ class _EngineeringProjectsScreenState
                   ),
                   onPressed: () => _showAddPunchDialog(project, isRtl),
                   icon: const Icon(Icons.add_a_photo_rounded, size: 18),
-                  label: Text(isRtl ? 'إضافة ملاحظة فنية + صورة' : 'Add Punch Item + Photo',
+                  label: Text(_tr('إضافة ملاحظة فنية + صورة', 'Add Punch Item + Photo', 'پنچ آئٹم + تصویر شامل کریں', 'पंच आइटम + फ़ोटो जोड़ें'),
                       style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold)),
                 ),
               ],
@@ -1313,7 +1369,7 @@ class _EngineeringProjectsScreenState
                       )
                     : const Icon(Icons.picture_as_pdf_rounded, size: 20),
                 label: Text(
-                  isRtl ? 'تصدير التقرير الهندسي للمشروع PDF' : 'Export Engineering Project PDF',
+                  _tr('تصدير التقرير الهندسي للمشروع PDF', 'Export Engineering Project PDF', 'انجینئرنگ پروجیکٹ PDF ایکسپورٹ کریں', 'इंजीनियरिंग परियोजना PDF निर्यात करें'),
                   style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
                 ),
               ),
@@ -1354,7 +1410,7 @@ class _EngineeringProjectsScreenState
                 ),
               ),
               IconButton(
-                tooltip: isRtl ? 'ملاحظة المفتش' : 'Inspector Note',
+                tooltip: _tr('ملاحظة المفتش', 'Inspector Note', 'انسپکٹر نوٹ', 'निरीक्षक नोट'),
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints(),
                 icon: Icon(
@@ -1384,7 +1440,7 @@ class _EngineeringProjectsScreenState
                 project: project,
                 item: item,
                 targetStatus: ChecklistStatus.pass,
-                label: isRtl ? 'مطابق (Pass)' : 'Pass',
+                label: _tr('مطابق (Pass)', 'Pass', 'پاس (Pass)', 'पास (Pass)'),
                 activeColor: const Color(0xFF047857),
                 activeBg: const Color(0xFFD1FAE5),
               ),
@@ -1392,7 +1448,7 @@ class _EngineeringProjectsScreenState
                 project: project,
                 item: item,
                 targetStatus: ChecklistStatus.fail,
-                label: isRtl ? 'غير مطابق (Fail)' : 'Fail',
+                label: _tr('غير مطابق (Fail)', 'Fail', 'فیل (Fail)', 'फेल (Fail)'),
                 activeColor: const Color(0xFFB91C1C),
                 activeBg: const Color(0xFFFEE2E2),
               ),
@@ -1400,7 +1456,7 @@ class _EngineeringProjectsScreenState
                 project: project,
                 item: item,
                 targetStatus: ChecklistStatus.na,
-                label: isRtl ? 'غير منطبق (N/A)' : 'N/A',
+                label: _tr('غير منطبق (N/A)', 'N/A', 'لاگو نہیں (N/A)', 'लागू नहीं (N/A)'),
                 activeColor: const Color(0xFF475569),
                 activeBg: const Color(0xFFE2E8F0),
               ),
@@ -1469,20 +1525,20 @@ class _EngineeringProjectsScreenState
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(
-          isRtl ? 'ملاحظة المفتش الهندسي' : 'Inspector Note',
+          _tr('ملاحظة المفتش الهندسي', 'Inspector Note', 'انجینئرنگ انسپکٹر نوٹ', 'इंजीनियरिंग निरीक्षक नोट'),
           style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
         ),
         content: TextField(
           controller: noteCtrl,
           maxLines: 3,
           decoration: _inputDecoration(
-            isRtl ? 'أدخل ملاحظة الفحص' : 'Enter inspection note',
+            _tr('أدخل ملاحظة الفحص', 'Enter inspection note', 'معائنہ نوٹ درج کریں', 'निरीक्षण नोट दर्ज करें'),
           ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: Text(isRtl ? 'إلغاء' : 'Cancel'),
+            child: Text(_tr('إلغاء', 'Cancel', 'منسوخ کریں', 'रद्द करें')),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
@@ -1490,7 +1546,7 @@ class _EngineeringProjectsScreenState
               foregroundColor: Colors.white,
             ),
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text(isRtl ? 'حفظ' : 'Save'),
+            child: Text(_tr('حفظ', 'Save', 'محفوظ کریں', 'सहेजें')),
           ),
         ],
       ),
@@ -1517,7 +1573,7 @@ class _EngineeringProjectsScreenState
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
           title: Text(
-            isRtl ? 'إضافة ملاحظة فنية (Punch Item)' : 'Add Punch Item',
+            _tr('إضافة ملاحظة فنية (Punch Item)', 'Add Punch Item', 'پنچ آئٹم شامل کریں', 'पंच आइटम जोड़ें'),
             style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
           ),
           content: SingleChildScrollView(
@@ -1527,12 +1583,12 @@ class _EngineeringProjectsScreenState
                 TextField(
                   controller: descCtrl,
                   maxLines: 2,
-                  decoration: _inputDecoration(isRtl ? 'وصف الملاحظة' : 'Description'),
+                  decoration: _inputDecoration(_tr('وصف الملاحظة', 'Description', 'تفصیل', 'विवरण')),
                 ),
                 const SizedBox(height: 8),
                 TextField(
                   controller: assigneeCtrl,
-                  decoration: _inputDecoration(isRtl ? 'المسؤول' : 'Assignee'),
+                  decoration: _inputDecoration(_tr('المسؤول', 'Assignee', 'ذمہ دار', 'जिम्मेदार व्यक्ति')),
                 ),
                 const SizedBox(height: 8),
                 Row(
@@ -1540,7 +1596,7 @@ class _EngineeringProjectsScreenState
                     Expanded(
                       child: DropdownButtonFormField<PunchPriority>(
                         value: priority,
-                        decoration: _inputDecoration(isRtl ? 'الأولوية' : 'Priority'),
+                        decoration: _inputDecoration(_tr('الأولوية', 'Priority', 'ترجیح', 'प्राथमिकता')),
                         items: PunchPriority.values
                             .map((p) => DropdownMenuItem(value: p, child: Text(p.label(isRtl))))
                             .toList(),
@@ -1553,7 +1609,7 @@ class _EngineeringProjectsScreenState
                     Expanded(
                       child: TextField(
                         controller: dueCtrl,
-                        decoration: _inputDecoration(isRtl ? 'الموعد' : 'Due Date', hint: '2026-12-30'),
+                        decoration: _inputDecoration(_tr('الموعد', 'Due Date', 'آخری تاریخ', 'नियत तारीख'), hint: '2026-12-30'),
                       ),
                     ),
                   ],
@@ -1580,19 +1636,19 @@ class _EngineeringProjectsScreenState
                   ),
                   label: Text(
                     imageB64 != null
-                        ? (isRtl ? 'تم إرفاق الصورة المضغوطة' : 'Compressed Image Attached')
-                        : (isRtl ? 'إرفاق صورة مضغوطة' : 'Attach Compressed Photo'),
+                        ? _tr('تم إرفاق الصورة المضغوطة', 'Compressed Image Attached', 'کمپریسڈ تصویر منسلک ہو گئی', 'संपीड़ित छवि संलग्न')
+                        : _tr('إرفاق صورة مضغوطة', 'Attach Compressed Photo', 'کمپریسڈ تصویر منسلک کریں', 'संपीड़ित फ़ोटो संलग्न करें'),
                   ),
                 ),
               ],
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(isRtl ? 'إلغاء' : 'Cancel')),
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(_tr('إلغاء', 'Cancel', 'منسوخ کریں', 'रद्द करें'))),
             ElevatedButton(
               style: ElevatedButton.styleFrom(backgroundColor: _brandBlue, foregroundColor: Colors.white),
               onPressed: () => Navigator.pop(ctx, true),
-              child: Text(isRtl ? 'إضافة' : 'Add'),
+              child: Text(_tr('إضافة', 'Add', 'شامل کریں', 'जोड़ें')),
             ),
           ],
         ),

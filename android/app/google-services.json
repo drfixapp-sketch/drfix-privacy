@@ -12,7 +12,36 @@
           "package_name": "com.drfix.app"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "87995924664-n87h349plpef1ti2n52la6heulcr32nf.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.drfix.app",
+            "certificate_hash": "0d009ce80b56ba05b7545c7a65d3ec7ba7986778"
+          }
+        },
+        {
+          "client_id": "87995924664-nj29n0de1g72iubmitglrj12u42f4p0a.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.drfix.app",
+            "certificate_hash": "abffae5178f7d6574a963120950871547c3f2a00"
+          }
+        },
+        {
+          "client_id": "87995924664-otirdn7bbbgu74uq1mdbesv6t86fdil8.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.drfix.app",
+            "certificate_hash": "62dc260ccf70d27037223f4b4574f4891d0e58c8"
+          }
+        },
+        {
+          "client_id": "87995924664-u6qrvb3jdpv90n750ggu94ujg4tu9sn4.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyAHXNxcHLGxiGC6HhBTdizqTE8iAHoPFDw"
@@ -20,7 +49,19 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "87995924664-u6qrvb3jdpv90n750ggu94ujg4tu9sn4.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "87995924664-7agoubaish1nv4129furqqfs02n3i6vv.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.drfix.app"
+              }
+            }
+          ]
         }
       }
     }

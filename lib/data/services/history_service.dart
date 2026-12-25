@@ -10,7 +10,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// تضمن حفظ بيانات التشخيصات بشكل متكامل محلياً وسحابياً مع توفير الحماية التامة والامتثال
 /// الكامل لسياسات الخصوصية وحذف الحسابات التابعة لـ Google و Apple.
 class HistorySyncService {
-  static const String _historyKey = 'dr_fix_diagnosis_history_v1';
   static FirebaseFirestore get _firestore => FirebaseFirestore.instance;
 
   static bool get _firebaseReady => Firebase.apps.isNotEmpty;
@@ -18,13 +17,13 @@ class HistorySyncService {
   /// 📥 مزامنة البيانات بين السحابية والتخزين المحلي (Two-way Synchronization)
   static Future<List<AIReportState>> syncCloudAndLocal(String uid) async {
     if (!_firebaseReady || uid.startsWith('GUEST_') || uid == 'GUEST_USER') {
-      return await DiagnosisHistoryManager.getHistory();
+      return await DiagnosisHistoryManager.getHistory(uid: uid);
     }
     try {
       debugPrint("Starting cloud history sync for user: $uid");
       
-      // 1. استرجاع السجلات المحلية
-      final localHistory = await DiagnosisHistoryManager.getHistory();
+      // 1. استرجاع السجلات المحلية المعزولة لهذا المستخدم
+      final localHistory = await DiagnosisHistoryManager.getHistory(uid: uid);
       
       // 2. استرجاع السجلات السحابية من Firestore
       final cloudSnap = await _firestore
@@ -68,7 +67,7 @@ class HistorySyncService {
       });
 
       // 4. تحديث التخزين المحلي والرفع إلى السحابة
-      await _saveMergedToLocal(mergedHistory);
+      await _saveMergedToLocal(mergedHistory, uid: uid);
       await uploadHistory(mergedHistory, uid);
 
       debugPrint("Successfully finished cloud sync! Merged list total: ${mergedHistory.length}");
@@ -76,7 +75,7 @@ class HistorySyncService {
     } catch (e) {
       debugPrint("Error syncing local & cloud history: $e");
       // في حالة الفشل أو عدم تفعيل قاعدة البيانات، يستمر العمل محلياً كلياً دون أي تأثير على المستخدم
-      return await DiagnosisHistoryManager.getHistory();
+      return await DiagnosisHistoryManager.getHistory(uid: uid);
     }
   }
 
@@ -116,13 +115,13 @@ class HistorySyncService {
 
   /// 💾 حفظ تقرير تشخيصي فردي (مزدوج محلي + سحابي إن وجد حساب مسجل)
   static Future<void> saveReport(AIReportState report, {String? uid}) async {
-    // 1. الحفظ محلياً أولاً لضمان تجربة الأوفلاين والسلاسة المطلقة
-    await DiagnosisHistoryManager.saveReportToHistory(report);
-
     // تحديث المعرف تلقائياً من FirebaseAuth إن لم يمرر ووجد مستخدم مسجل
     final String? activeUid = _firebaseReady
         ? (uid ?? FirebaseAuth.instance.currentUser?.uid)
-        : null;
+        : uid;
+
+    // 1. الحفظ محلياً أولاً لضمان تجربة الأوفلاين والسلاسة المطلقة
+    await DiagnosisHistoryManager.saveReportToHistory(report, uid: activeUid);
 
     // 2. إذا كان مسجلاً بالكامل، يتم تحديثه ومزامنته سحابياً على الفور
     if (activeUid != null && !activeUid.startsWith('GUEST_') && activeUid != 'GUEST_USER') {
@@ -150,7 +149,7 @@ class HistorySyncService {
   /// 🗑️ حذف تشخيص معين نهائياً (محلي وسحابي)
   static Future<void> deleteReport(AIReportState report, {String? uid}) async {
     // 1. حذف محلي
-    await DiagnosisHistoryManager.deleteReportFromHistory(report);
+    await DiagnosisHistoryManager.deleteReportFromHistory(report, uid: uid);
 
     if (!_firebaseReady) {
       return;
@@ -176,7 +175,7 @@ class HistorySyncService {
   /// 🧹 مسح السجل بالكامل (محلي وسحابي)
   static Future<void> clearAllHistory({String? uid}) async {
     // 1. مسح محلي
-    await DiagnosisHistoryManager.clearHistory();
+    await DiagnosisHistoryManager.clearHistory(uid: uid);
 
     if (!_firebaseReady) {
       return;
@@ -233,7 +232,7 @@ class HistorySyncService {
       await batch.commit();
       
       // 3. مسح الهوية والبيانات محلياً تماماً
-      await DiagnosisHistoryManager.clearHistory();
+      await DiagnosisHistoryManager.clearHistory(uid: uid);
       
       debugPrint("🔒 Cloud and Local purge completed successfully for user: $uid");
       return true;
@@ -249,12 +248,12 @@ class HistorySyncService {
     return base.replaceAll(RegExp(r'[^\w\-]'), '_');
   }
 
-  /// مساعد لحفظ السجل المحلي
-  static Future<void> _saveMergedToLocal(List<AIReportState> reports) async {
+  /// مساعد لحفظ السجل المحلي المعزول
+  static Future<void> _saveMergedToLocal(List<AIReportState> reports, {String? uid}) async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final List<String> jsonList = reports.map((r) => jsonEncode(r.toJson())).toList();
-      await prefs.setStringList(_historyKey, jsonList);
+      await prefs.setStringList(DiagnosisHistoryManager.scopedKey(uid), jsonList);
     } catch (e) {
       debugPrint("Error saving merged list to shared prefs: $e");
     }

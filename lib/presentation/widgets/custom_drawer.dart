@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:dr_fix/core/localization/app_translations.dart';
 import 'package:dr_fix/main.dart';
+import 'package:dr_fix/presentation/widgets/language_selector_sheet.dart';
 import 'package:dr_fix/presentation/providers/auth_provider.dart';
 import 'package:dr_fix/presentation/screens/comprehensive_design_screen.dart';
 import 'package:dr_fix/presentation/screens/contact_support_screen.dart';
@@ -11,6 +14,7 @@ import 'package:dr_fix/presentation/screens/history_screen.dart';
 import 'package:dr_fix/presentation/screens/home_screen.dart';
 import 'package:dr_fix/presentation/screens/login_screen.dart';
 import 'package:dr_fix/presentation/screens/motor_rewinding_screen.dart';
+import 'package:dr_fix/presentation/screens/user_guide_screen.dart';
 import 'package:dr_fix/presentation/screens/welcome_screen.dart';
 import 'package:dr_fix/presentation/screens/community_dashboard_screen.dart';
 import 'package:dr_fix/data/services/history_service.dart';
@@ -25,8 +29,10 @@ class CustomAppDrawer extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final localeState = ref.watch(localeProvider);
-    final bool isRtl = localeState.languageCode == 'ar';
+    final String lang = localeState.languageCode;
+    final bool isRtl = isRtlLocale(localeState);
     final authState = ref.watch(authProvider);
+    final currentLangOpt = AppTr.optionFor(lang);
 
     return Drawer(
       backgroundColor: Colors.white,
@@ -60,7 +66,8 @@ class CustomAppDrawer extends ConsumerWidget {
                 ),
               ),
               accountName: Text(
-                authState.user?.displayName ?? (isRtl ? 'فني Dr Fix' : 'Dr Fix Technician'),
+                authState.user?.displayName ??
+                    AppTr.t(lang, ar: 'فني Dr Fix', en: 'Dr Fix Technician', ur: 'Dr Fix ٹیکنیشن', hi: 'Dr Fix तकनीशियन'),
                 style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.white),
               ),
               accountEmail: Text(
@@ -76,7 +83,7 @@ class CustomAppDrawer extends ConsumerWidget {
                   ListTile(
                     leading: const Icon(Icons.home_work_rounded, color: Color(0xFF0F75BC)),
                     title: Text(
-                      isRtl ? 'البوابة الرئيسية / الشاشة الترحيبية' : 'Welcome Portal',
+                      AppTr.t(lang, ar: 'البوابة الرئيسية / الشاشة الترحيبية', en: 'Welcome Portal', ur: 'مرکزی پورٹل', hi: 'मुख्य पोर्टल'),
                       style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
                     ),
                     onTap: () {
@@ -94,7 +101,7 @@ class CustomAppDrawer extends ConsumerWidget {
                   ListTile(
                     leading: const Icon(Icons.home_repair_service_rounded, color: Color(0xFF0F75BC)),
                     title: Text(
-                      isRtl ? '1. الصيانة والتشخيص' : '1. Maintenance & Diagnostics',
+                      AppTr.t(lang, ar: '1. الصيانة والتشخيص', en: '1. Maintenance & Diagnostics', ur: '1. دیکھ بھال اور تشخیص', hi: '1. रखरखाव और निदान'),
                       style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
                     ),
                     onTap: () {
@@ -107,7 +114,7 @@ class CustomAppDrawer extends ConsumerWidget {
                   ListTile(
                     leading: const Icon(Icons.settings_suggest_rounded, color: Color(0xFF0284C7)),
                     title: Text(
-                      isRtl ? '2. ورشة لف المحركات' : '2. Motor Rewinding Workshop',
+                      AppTr.t(lang, ar: '2. ورشة لف المحركات', en: '2. Motor Rewinding Workshop', ur: '2. موٹر ریوائنڈنگ ورکشاپ', hi: '2. मोटर रिवाइंडिंग वर्कशॉप'),
                       style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
                     ),
                     onTap: () {
@@ -123,7 +130,7 @@ class CustomAppDrawer extends ConsumerWidget {
                   ListTile(
                     leading: const Icon(Icons.architecture_rounded, color: Color(0xFF7C3AED)),
                     title: Text(
-                      isRtl ? '3. التصميم الهندسي الشامل' : '3. Engineering Design',
+                      AppTr.t(lang, ar: '3. التصميم الهندسي الشامل', en: '3. Engineering Design', ur: '3. جامع انجینئرنگ ڈیزائن', hi: '3. व्यापक इंजीनियरिंग डिज़ाइन'),
                       style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
                     ),
                     onTap: () {
@@ -139,7 +146,7 @@ class CustomAppDrawer extends ConsumerWidget {
                   ListTile(
                     leading: const Icon(Icons.precision_manufacturing_rounded, color: Color(0xFF4F46E5)),
                     title: Text(
-                      isRtl ? '4. المشاريع الهندسية' : '4. Engineering Projects',
+                      AppTr.t(lang, ar: '4. المشاريع الهندسية', en: '4. Engineering Projects', ur: '4. انجینئرنگ پروجیکٹس', hi: '4. इंजीनियरिंग प्रोजेक्ट्स'),
                       style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
                     ),
                     onTap: () {
@@ -155,7 +162,7 @@ class CustomAppDrawer extends ConsumerWidget {
                   ListTile(
                     leading: const Icon(Icons.support_agent_rounded, color: Color(0xFF059669)),
                     title: Text(
-                      isRtl ? '5. الاستشارات الهندسية (مجانية)' : '5. Free Consultations',
+                      AppTr.t(lang, ar: '5. الاستشارات الهندسية (مجانية)', en: '5. Free Consultations', ur: '5. مفت انجینئرنگ مشاورت', hi: '5. निःशुल्क परामर्श'),
                       style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
                     ),
                     onTap: () {
@@ -174,7 +181,7 @@ class CustomAppDrawer extends ConsumerWidget {
                   ListTile(
                     leading: const Icon(Icons.forum_rounded, color: Colors.orange),
                     title: Text(
-                      isRtl ? 'مجتمع تبادل الخبرات' : 'Community Forum',
+                      AppTr.t(lang, ar: 'مجتمع تبادل الخبرات', en: 'Community Forum', ur: 'کمیونٹی فورم', hi: 'समुदाय मंच'),
                       style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
                     ),
                     onTap: () {
@@ -187,7 +194,7 @@ class CustomAppDrawer extends ConsumerWidget {
                   ListTile(
                     leading: const Icon(Icons.auto_stories_rounded, color: Colors.amber), 
                     title: Text(
-                      isRtl ? 'موسوعة الأعطال الموثقة' : 'Certified Faults Encyclopedia',
+                      AppTr.t(lang, ar: 'موسوعة الأعطال الموثقة', en: 'Certified Faults Encyclopedia', ur: 'مصدقہ خرابیوں کا انسائیکلوپیڈیا', hi: 'प्रमाणित दोष विश्वकोश'),
                       style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
                     ),
                     onTap: () {
@@ -200,7 +207,7 @@ class CustomAppDrawer extends ConsumerWidget {
                   ListTile(
                     leading: const Icon(Icons.support_agent_rounded, color: Colors.green),
                     title: Text(
-                      isRtl ? 'الدعم الفني والملاحظات' : 'Contact Support & Feedback',
+                      AppTr.t(lang, ar: 'الدعم الفني والملاحظات', en: 'Contact Support & Feedback', ur: 'تکنیکی مدد اور رائے', hi: 'तकनीकी सहायता और प्रतिक्रिया'),
                       style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
                     ),
                     onTap: () => _openScreen(context, const ContactSupportScreen()),
@@ -210,24 +217,57 @@ class CustomAppDrawer extends ConsumerWidget {
                   ListTile(
                     leading: const Icon(Icons.history_rounded, color: Colors.purple),
                     title: Text(
-                      isRtl ? 'سجل الفحوصات السابقة' : 'Diagnostics History',
+                      AppTr.t(lang, ar: 'سجل الفحوصات السابقة', en: 'Diagnostics History', ur: 'سابقہ تشخیصی ریکارڈ', hi: 'निदान इतिहास'),
                       style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
                     ),
                     onTap: () => _openScreen(context, const HistoryScreen()),
                   ),
-                  
-                  const Divider(color: Color(0xFFE2E8F0)),
-                  
-                  // 6️⃣ تحويل اللغة
+
+                  // 📖 دليل الاستخدام المصوّر
                   ListTile(
-                    leading: const Icon(Icons.translate_rounded, color: Colors.teal),
+                    leading: const Icon(Icons.menu_book_rounded, color: Color(0xFF0F75BC)),
                     title: Text(
-                      isRtl ? 'English Language' : 'اللغة العربية',
+                      AppTr.t(lang, ar: 'دليل الاستخدام المصوّر', en: 'Illustrated User Guide', ur: 'مصور صارف گائیڈ', hi: 'सचित्र उपयोगकर्ता गाइड'),
+                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
+                    ),
+                    onTap: () => _openScreen(context, const UserGuideScreen()),
+                  ),
+
+                  // 🤝 مشاركة التطبيق مع زميل
+                  ListTile(
+                    leading: const Icon(Icons.share_rounded, color: Color(0xFF1988D8)),
+                    title: Text(
+                      AppTr.t(lang, ar: 'مشاركة التطبيق مع زميل', en: 'Share App with a Colleague', ur: 'ساتھی کے ساتھ ایپ شیئر کریں', hi: 'सहकर्मी के साथ ऐप साझा करें'),
                       style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
                     ),
                     onTap: () {
+                      final box = context.findRenderObject() as RenderBox?;
+                      final origin = box != null ? box.localToGlobal(Offset.zero) & box.size : null;
                       Navigator.pop(context);
-                      ref.read(localeProvider.notifier).state = isRtl ? const Locale('en') : const Locale('ar');
+                      final msg = AppTr.t(
+                        lang,
+                        ar: 'تعرّف على تطبيق Dr. Fix — مساعدك الهندسي الذكي لتشخيص الأعطال ولف المحركات والتصميم وإدارة المشاريع:\nhttps://drfix-app.com',
+                        en: 'Check out Dr. Fix — Your smart engineering assistant for diagnostics, motor rewinding, design, and projects:\nhttps://drfix-app.com',
+                        ur: 'Dr. Fix ایپ آزمائیں — خرابیوں کی تشخیص، موٹر ریوائنڈنگ، ڈیزائن اور پروجیکٹس کے لیے آپ کا اسمارٹ انجینئرنگ اسسٹنٹ:\nhttps://drfix-app.com',
+                        hi: 'Dr. Fix ऐप देखें — फॉल्ट निदान, मोटर रिवाइंडिंग, डिज़ाइन और प्रोजेक्ट्स के लिए आपका स्मार्ट इंजीनियरिंग सहायक:\nhttps://drfix-app.com',
+                      );
+                      Share.share(msg, sharePositionOrigin: origin);
+                    },
+                  ),
+                  
+                  const Divider(color: Color(0xFFE2E8F0)),
+                  
+                  // 6️⃣ تغيير اللغة
+                  ListTile(
+                    leading: const Icon(Icons.translate_rounded, color: Colors.teal),
+                    title: Text(
+                      AppTr.t(lang, ar: 'لغة التطبيق (${currentLangOpt.nativeName})', en: 'Language (${currentLangOpt.nativeName})', ur: 'زبان (${currentLangOpt.nativeName})', hi: 'भाषा (${currentLangOpt.nativeName})'),
+                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
+                    ),
+                    trailing: const Icon(Icons.chevron_right_rounded, size: 18, color: Color(0xFF94A3B8)),
+                    onTap: () {
+                      Navigator.pop(context);
+                      showLanguageSelectorSheet(context, ref);
                     },
                   ),
                                     // 🔒 تم تشفير وإخفاء مسارات المشرفين تماماً لضمان الخصوصية ومنع الفضول
@@ -236,7 +276,7 @@ class CustomAppDrawer extends ConsumerWidget {
                   ListTile(
                     leading: const Icon(Icons.logout_rounded, color: Colors.blueGrey),
                     title: Text(
-                      isRtl ? 'تسجيل الخروج' : 'Sign Out',
+                      AppTr.t(lang, ar: 'تسجيل الخروج', en: 'Sign Out', ur: 'سائن آؤٹ', hi: 'साइन आउट'),
                       style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: Colors.blueGrey),
                     ),
                     onTap: () async {

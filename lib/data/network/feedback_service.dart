@@ -1,31 +1,51 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:dr_fix/data/models/feedback_model.dart';
+import 'package:dr_fix/presentation/providers/auth_provider.dart';
 import 'package:dr_fix/presentation/widgets/notification_helper.dart';
 
 /// 📡 خدمة إرسال الملاحظات والدعم الفني (Feedback & Support Service)
-/// تدعم تخزين الملاحظات محلياً مع تفعيل قائمة الانتظار الذكية عند انقطاع الاتصال (Offline Queue)،
-/// وتطلق إشعارات FCM فورية للإدارة عند استلام ملاحظة جديدة مع المزامنة مع مجموعة support_tickets.
+/// تدعم عزل التذاكر حسب المستخدم، التخزين المحلي عند انقطاع الاتصال، والبث الحي لتذاكر المستخدم فقط.
 class FeedbackService extends StateNotifier<List<FeedbackModel>> {
-  static const String _storageKey = 'cached_user_feedbacks';
-  bool _isOfflineMode = false; // تتبع حالة الشبكة لمحاكاة انقطاع الاتصال
+  final String? uid;
+  final bool isGuest;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _ticketSub;
 
-  FeedbackService() : super([]) {
+  FeedbackService({this.uid, this.isGuest = true}) : super([]) {
     _loadFeedbacks();
   }
 
-  /// التبديل بين وضع الاتصال ووضع عدم الاتصال لمحاكاة الشبكة
-  bool get isOfflineMode => _isOfflineMode;
-  void toggleOfflineMode() {
-    _isOfflineMode = !_isOfflineMode;
+  String get _storageKey => storageKeyForUser(uid);
+
+  static String storageKeyForUser(String? uid) {
+    final safeUid = (uid == null || uid.trim().isEmpty) ? 'guest' : uid.trim();
+    return 'cached_user_feedbacks_$safeUid';
   }
 
-  /// تحميل الملاحظات المخزنة محلياً من SharedPreferences وسحابياً من Firestore
+  static Future<void> clearLocalCacheForUser(String? uid) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(storageKeyForUser(uid));
+      await prefs.remove('cached_user_feedbacks'); // تنظيف المفتاح القديم غير المعزول
+    } catch (e) {
+      debugPrint('Feedback Cache Clear Error: $e');
+    }
+  }
+
+  @override
+  void dispose() {
+    _ticketSub?.cancel();
+    super.dispose();
+  }
+
+  /// تحميل الملاحظات المخزنة محلياً للمستخدم الحالي + بث حي لتذاكره فقط من Firestore
   Future<void> _loadFeedbacks() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -33,26 +53,51 @@ class FeedbackService extends StateNotifier<List<FeedbackModel>> {
       if (jsonStr != null) {
         final List<dynamic> list = json.decode(jsonStr);
         final feedbacks = list.map((item) => FeedbackModel.fromMap(item)).toList();
-        state = feedbacks;
+        if (mounted) state = feedbacks;
       }
     } catch (e) {
       debugPrint('Feedback Cache Load Error: $e');
     }
 
-    if (Firebase.apps.isNotEmpty) {
+    if (!isGuest && uid != null && uid!.isNotEmpty && Firebase.apps.isNotEmpty) {
+      final authUid = FirebaseAuth.instance.currentUser?.uid;
+      if (authUid == null || authUid != uid) return;
+
       try {
-        final snap = await FirebaseFirestore.instance.collection('support_tickets').get();
-        final loaded = snap.docs.map((doc) => FeedbackModel.fromMap({...doc.data(), 'id': doc.id})).toList();
-        if (loaded.isNotEmpty) {
-          state = loaded;
-        }
+        _ticketSub?.cancel();
+        _ticketSub = FirebaseFirestore.instance
+            .collection('support_tickets')
+            .where('userId', isEqualTo: uid)
+            .snapshots()
+            .listen(
+          (snap) {
+            final loaded = snap.docs
+                .map((doc) => FeedbackModel.fromFirestore(doc))
+                .toList()
+              ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+
+            // الحفاظ على أي تذاكر محلية غير مزامنة بعد
+            final unsyncedLocal = state.where((t) => !t.isSynced).toList();
+            final merged = <FeedbackModel>[
+              ...unsyncedLocal,
+              ...loaded.where((c) => !unsyncedLocal.any((u) => u.id == c.id)),
+            ];
+            if (mounted) {
+              state = merged;
+              _saveFeedbacks();
+            }
+          },
+          onError: (e) {
+            debugPrint('Firestore listen support_tickets error: $e');
+          },
+        );
       } catch (e) {
         debugPrint('Firestore load support_tickets error: $e');
       }
     }
   }
 
-  /// حفظ الملاحظات محلياً للمزامنة اللاحقة
+  /// حفظ الملاحظات محلياً للمستخدم الحالي
   Future<void> _saveFeedbacks() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -63,76 +108,59 @@ class FeedbackService extends StateNotifier<List<FeedbackModel>> {
     }
   }
 
-  /// 📤 تقديم ملاحظة جديدة
+  /// 📤 تقديم تذكرة دعم جديدة
   Future<bool> submitFeedback({
     required String type,
     required String title,
     required String message,
     String? email,
   }) async {
+    final activeUid = (!isGuest && Firebase.apps.isNotEmpty)
+        ? (FirebaseAuth.instance.currentUser?.uid ?? uid)
+        : uid;
+    final refCode = 'TKT-${1000 + Random().nextInt(9000)}';
+    final bool canSyncCloud =
+        !isGuest && activeUid != null && activeUid.isNotEmpty && Firebase.apps.isNotEmpty;
+
     final newFeedback = FeedbackModel(
       id: 'FB-${DateTime.now().millisecondsSinceEpoch}',
+      userId: activeUid,
+      refCode: refCode,
       feedbackType: type,
       title: title,
       message: message,
       contactEmail: email,
       createdAt: DateTime.now(),
-      isSynced: !_isOfflineMode, // إذا كنا في وضع الأوفلاين، لا يتم مزامنته فوراً
+      isSynced: !canSyncCloud ? false : true,
       status: 'open',
-      fcmToken: 'FCM-${DateTime.now().millisecondsSinceEpoch.toString().substring(5)}', // حفظ رمز FCM الفريد للجهاز
     );
 
-    // إضافة الملاحظة للحالة المحلية وتخزينها
+    if (canSyncCloud) {
+      try {
+        await FirebaseFirestore.instance
+            .collection('support_tickets')
+            .doc(newFeedback.id)
+            .set(newFeedback.toMap());
+      } catch (e) {
+        debugPrint('Firestore submit support_tickets error: $e');
+        final queued = newFeedback.copyWith(isSynced: false);
+        state = [queued, ...state];
+        await _saveFeedbacks();
+        return false;
+      }
+    }
+
     state = [newFeedback, ...state];
     await _saveFeedbacks();
-
-    if (_isOfflineMode) {
-      // ⏳ محاكاة الحفظ في قائمة الانتظار دون اتصال
-      debugPrint('Offline: Feedback ${newFeedback.id} queued in local storage.');
-      return false; // يرجع false للإشارة إلى أنه تم الحفظ محلياً وبانتظار الاتصال
-    } else {
-      // ⚡ محاكاة الإرسال الناجح للخادم وإطلاق إشعار FCM فوري للأدمن
-      debugPrint('Online: Transmitting feedback payload...');
-      
-      final String typeLabel = _getTypeLabelAr(type);
-      final String notificationBody = 'عنوان الملاحظة: $title \nالرسالة: $message';
-      
-      NotificationHelper.showNotification(
-        title: '🔔 ملاحظة جديدة من مستخدم! ($typeLabel)',
-        body: notificationBody,
-        payload: {
-          'click_action': 'FLUTTER_NOTIFICATION_CLICK',
-          'type': 'feedback',
-          'id': newFeedback.id,
-          'feedbackType': type,
-          'title': title,
-          'message': message,
-          'email': email ?? 'N/A',
-          'fcmToken': newFeedback.fcmToken,
-        },
-      );
-      
-      if (Firebase.apps.isNotEmpty) {
-        try {
-          await FirebaseFirestore.instance
-              .collection('support_tickets')
-              .doc(newFeedback.id)
-              .set(newFeedback.toMap());
-        } catch (e) {
-          debugPrint('Firestore submit support_tickets error: $e');
-        }
-      }
-      return true;
-    }
+    return canSyncCloud;
   }
 
-  /// ✉️ إرسال رد من الأدمن على الملاحظة عبر إشعار دفع مستهدف (FCM Target Push)
+  /// ✉️ إرسال رد من الأدمن على التذكرة
   Future<bool> replyToFeedback({
     required String feedbackId,
     required String replyMessage,
     String? status,
   }) async {
-    // تحديث الملاحظة في الحالة المحلية لتشمل الرد وتاريخه
     state = state.map((fb) {
       if (fb.id == feedbackId) {
         return fb.copyWith(
@@ -143,7 +171,7 @@ class FeedbackService extends StateNotifier<List<FeedbackModel>> {
       }
       return fb;
     }).toList();
-    
+
     await _saveFeedbacks();
 
     if (Firebase.apps.isNotEmpty) {
@@ -158,24 +186,21 @@ class FeedbackService extends StateNotifier<List<FeedbackModel>> {
       }
     }
 
-    // إيجاد الملاحظة لتحديد التوكن ومتابعة الإرسال
-    final feedback = state.firstWhere((fb) => fb.id == feedbackId);
-    
-    // إرسال إشعار الدفع الفوري المستهدف بالرمز المحفوظ
-    debugPrint('FCM Trigger: Sending targeted push to device token: ${feedback.fcmToken}');
-    
-    NotificationHelper.showNotification(
-      title: 'تم الرد على ملاحظتك من إدارة التطبيق 🔔',
-      body: 'الرد: $replyMessage',
-      payload: {
-        'click_action': 'FLUTTER_NOTIFICATION_CLICK',
-        'type': 'feedback_reply',
-        'id': feedbackId,
-        'title': feedback.title,
-        'adminReply': replyMessage,
-        'fcmToken': feedback.fcmToken ?? 'N/A',
-      },
-    );
+    final idx = state.indexWhere((fb) => fb.id == feedbackId);
+    if (idx >= 0) {
+      final feedback = state[idx];
+      NotificationHelper.showNotification(
+        title: 'تم الرد على ملاحظتك من إدارة التطبيق 🔔',
+        body: 'الرد: $replyMessage',
+        payload: {
+          'click_action': 'FLUTTER_NOTIFICATION_CLICK',
+          'type': 'feedback_reply',
+          'id': feedbackId,
+          'title': feedback.title,
+          'adminReply': replyMessage,
+        },
+      );
+    }
 
     return true;
   }
@@ -203,34 +228,29 @@ class FeedbackService extends StateNotifier<List<FeedbackModel>> {
     }
   }
 
-  /// 🔄 مزامنة قائمة الملاحظات المعلقة عند عودة الاتصال
+  /// 🔄 مزامنة التذاكر المعلقة للمستخدم المسجل عند توفر الاتصال
   Future<int> syncOfflineFeedbacks() async {
-    if (_isOfflineMode) return 0; // لا يمكن المزامنة أثناء عدم الاتصال
+    if (isGuest || uid == null || uid!.isEmpty || Firebase.apps.isEmpty) {
+      return 0;
+    }
 
     int syncCount = 0;
     final List<FeedbackModel> updatedList = [];
 
-    for (var feedback in state) {
+    for (final feedback in state) {
       if (!feedback.isSynced) {
-        // محاكاة إرسال كل ملاحظة معلقة وإطلاق إشعارها
-        final String typeLabel = _getTypeLabelAr(feedback.feedbackType);
-        
-        NotificationHelper.showNotification(
-          title: '🔄 مزامنة معلقة: ملاحظة مستخدم ($typeLabel)',
-          body: 'الموضوع: ${feedback.title}\nالرسالة: ${feedback.message}',
-          payload: {
-            'click_action': 'FLUTTER_NOTIFICATION_CLICK',
-            'type': 'feedback',
-            'id': feedback.id,
-            'feedbackType': feedback.feedbackType,
-            'title': feedback.title,
-            'message': feedback.message,
-            'email': feedback.contactEmail ?? 'N/A',
-          },
-        );
-        
-        updatedList.add(feedback.copyWith(isSynced: true));
-        syncCount++;
+        try {
+          final toUpload = feedback.copyWith(userId: uid, isSynced: true);
+          await FirebaseFirestore.instance
+              .collection('support_tickets')
+              .doc(toUpload.id)
+              .set(toUpload.toMap());
+          updatedList.add(toUpload);
+          syncCount++;
+        } catch (e) {
+          debugPrint('Sync support ticket error: $e');
+          updatedList.add(feedback);
+        }
       } else {
         updatedList.add(feedback);
       }
@@ -242,32 +262,18 @@ class FeedbackService extends StateNotifier<List<FeedbackModel>> {
     }
     return syncCount;
   }
-
-  String _getTypeLabelAr(String type) {
-    switch (type.toLowerCase()) {
-      case 'bug':
-        return 'إبلاغ عن مشكلة';
-      case 'suggestion':
-        return 'اقتراح تحسين';
-      case 'question':
-        return 'استفسار عام';
-      default:
-        return 'أخرى';
-    }
-  }
 }
 
-/// موفر الحالة العام لإدارة الملاحظات
+/// موفر الحالة العام لإدارة الملاحظات (معزول تلقائياً حسب المستخدم الحالي)
 final feedbackServiceProvider = StateNotifierProvider<FeedbackService, List<FeedbackModel>>((ref) {
-  return FeedbackService();
+  final uid = ref.watch(authProvider.select((s) => s.user?.uid));
+  final isGuest = ref.watch(authProvider.select((s) => s.user?.isGuest ?? true));
+  return FeedbackService(uid: uid, isGuest: isGuest);
 });
 
-/// 📡 بث حي لتذاكر الدعم المفتوحة من Firestore (Real-time Support Tickets Stream)
-/// يفلتر تذاكر الحالات (open / in_progress) ويستبعد المغلقة تلقائياً
-/// يُستخدم في تبويب "تذاكر الدعم" في لوحة تحكم الأدمن
+/// 📡 بث حي لتذاكر الدعم المفتوحة من Firestore (للأدمن فقط)
 final liveSupportTicketsStreamProvider = StreamProvider<List<FeedbackModel>>((ref) {
   if (Firebase.apps.isEmpty) {
-    // Fallback: استخدام الحالة المحلية مع فلترة التذاكر المفتوحة
     final localTickets = ref.watch(feedbackServiceProvider);
     return Stream.value(
       localTickets.where((FeedbackModel t) => t.status != 'closed').toList(),

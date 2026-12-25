@@ -9,6 +9,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:dr_fix/core/localization/app_translations.dart';
 import 'package:dr_fix/firebase_options.dart';
 
 /// 👤 نموذج بيانات المستخدم الخاص بـ Dr Fix مع دعم التحقق بالبريد (isVerified)
@@ -232,12 +233,20 @@ class AuthNotifier extends StateNotifier<AuthState> {
   }
 
   /// 🌐 تسجيل الدخول عن طريق حساب جوجل (Sign in with Google)
-  Future<bool> signInWithGoogle() async {
+  Future<bool> signInWithGoogle({String langCode = 'ar'}) async {
     state = AuthState.loading();
     try {
       final firebaseAuth = await _ensureActiveFirebaseAuth();
       if (firebaseAuth == null) {
-        state = AuthState.unauthenticated(error: 'Firebase غير متوفر حالياً. يمكنك المتابعة كزائر.');
+        state = AuthState.unauthenticated(
+          error: AppTr.t(
+            langCode,
+            ar: 'Firebase غير متوفر حالياً. يمكنك المتابعة كزائر.',
+            en: 'Firebase is currently unavailable. You can continue as Guest.',
+            ur: 'Firebase فی الحال دستیاب نہیں ہے۔ آپ مہمان کے طور پر جاری رکھ سکتے ہیں۔',
+            hi: 'Firebase वर्तमान में उपलब्ध नहीं है। आप अतिथि के रूप में जारी रख सकते हैं।',
+          ),
+        );
         return false;
       }
 
@@ -291,7 +300,15 @@ class AuthNotifier extends StateNotifier<AuthState> {
         return true;
       }
 
-      state = AuthState.unauthenticated(error: 'فشل استرجاع بيانات المستخدم من جوجل');
+      state = AuthState.unauthenticated(
+        error: AppTr.t(
+          langCode,
+          ar: 'فشل استرجاع بيانات المستخدم من جوجل',
+          en: 'Failed to retrieve Google user profile.',
+          ur: 'گوگل صارف کا ڈیٹا حاصل کرنے میں ناکامی ہوئی۔',
+          hi: 'Google उपयोगकर्ता प्रोफ़ाइल प्राप्त करने में विफल।',
+        ),
+      );
       return false;
     } on PlatformException catch (e) {
       debugPrint("Google sign-in PlatformException: ${e.code} | ${e.message}");
@@ -303,8 +320,20 @@ class AuthNotifier extends StateNotifier<AuthState> {
           (e.message?.contains('10') ?? false);
       state = AuthState.unauthenticated(
         error: isConfigError
-            ? 'تعذر الاتصال بخدمة Google حالياً (${e.code}). يمكنك المتابعة كضيف أو تسجيل الدخول بالبريد الإلكتروني.'
-            : 'تعذر تسجيل الدخول عبر Google (${e.code}). يرجى المحاولة لاحقاً أو المتابعة كضيف.',
+            ? AppTr.t(
+                langCode,
+                ar: 'تعذر الاتصال بخدمة Google حالياً (${e.code}). يمكنك المتابعة كضيف أو تسجيل الدخول بالبريد الإلكتروني.',
+                en: 'Google Sign-In is currently unavailable (${e.code}). Please continue as Guest or sign in with Email.',
+                ur: 'گوگل سائن ان فی الحال دستیاب نہیں ہے (${e.code})۔ مہمان کے طور پر جاری رکھیں یا ای میل سے لاگ ان کریں۔',
+                hi: 'Google साइन-इन अभी उपलब्ध नहीं है (${e.code})। कृपया अतिथि के रूप में जारी रखें या ईमेल से लॉग इन करें।',
+              )
+            : AppTr.t(
+                langCode,
+                ar: 'تعذر تسجيل الدخول عبر Google (${e.code}). يرجى المحاولة لاحقاً أو المتابعة كضيف.',
+                en: 'Could not sign in with Google (${e.code}). Please try again later or continue as Guest.',
+                ur: 'گوگل کے ذریعے لاگ ان نہیں ہو سکا (${e.code})۔ بعد میں کوشش کریں یا مہمان کے طور پر جاری رکھیں۔',
+                hi: 'Google से साइन इन नहीं हो सका (${e.code})। कृपया बाद में प्रयास करें या अतिथि के रूप में जारी रखें।',
+              ),
         code: e.code,
       );
       return false;
@@ -316,7 +345,13 @@ class AuthNotifier extends StateNotifier<AuthState> {
         return false;
       }
       state = AuthState.unauthenticated(
-        error: 'تعذر الاتصال بخدمة Google حالياً. يمكنك المتابعة كضيف أو بالبريد الإلكتروني.',
+        error: AppTr.t(
+          langCode,
+          ar: 'تعذر الاتصال بخدمة Google حالياً. يمكنك المتابعة كضيف أو بالبريد الإلكتروني.',
+          en: 'Unable to connect to Google Sign-In right now. Please continue as Guest or use Email.',
+          ur: 'گوگل سائن ان سے رابطہ نہیں ہو سکا۔ مہمان کے طور پر جاری رکھیں یا ای میل استعمال کریں۔',
+          hi: 'Google साइन-इन से कनेक्ट नहीं हो सका। कृपया अतिथि के रूप में जारी रखें या ईमेल का उपयोग करें।',
+        ),
         code: 'google_signin_error',
       );
       return false;
@@ -324,12 +359,20 @@ class AuthNotifier extends StateNotifier<AuthState> {
   }
 
   /// 🍎 تسجيل الدخول عن طريق حساب Apple (Sign in with Apple - iOS حصرياً)
-  Future<bool> signInWithApple() async {
+  Future<bool> signInWithApple({String langCode = 'ar'}) async {
     state = AuthState.loading();
     try {
       final firebaseAuth = await _ensureActiveFirebaseAuth();
       if (firebaseAuth == null) {
-        state = AuthState.unauthenticated(error: 'Firebase غير متوفر حالياً. يمكنك المتابعة كزائر.');
+        state = AuthState.unauthenticated(
+          error: AppTr.t(
+            langCode,
+            ar: 'Firebase غير متوفر حالياً. يمكنك المتابعة كزائر.',
+            en: 'Firebase is currently unavailable. You can continue as Guest.',
+            ur: 'Firebase فی الحال دستیاب نہیں ہے۔ آپ مہمان کے طور پر جاری رکھ سکتے ہیں۔',
+            hi: 'Firebase वर्तमान में उपलब्ध नहीं है। आप अतिथि के रूप में जारी रख सकते हैं।',
+          ),
+        );
         return false;
       }
 
@@ -354,22 +397,50 @@ class AuthNotifier extends StateNotifier<AuthState> {
         return true;
       }
 
-      state = AuthState.unauthenticated(error: 'فشل استرجاع بيانات المستخدم من Apple');
+      state = AuthState.unauthenticated(
+        error: AppTr.t(
+          langCode,
+          ar: 'فشل استرجاع بيانات المستخدم من Apple',
+          en: 'Failed to retrieve Apple user profile.',
+          ur: 'Apple صارف کا ڈیٹا حاصل کرنے میں ناکامی ہوئی۔',
+          hi: 'Apple उपयोगकर्ता प्रोफ़ाइल प्राप्त करने में विफल।',
+        ),
+      );
       return false;
     } catch (e) {
       debugPrint("Apple sign-in error: $e");
-      state = AuthState.unauthenticated(error: 'Apple sign-in غير متوفر حالياً.');
+      state = AuthState.unauthenticated(
+        error: AppTr.t(
+          langCode,
+          ar: 'تسجيل الدخول عبر Apple غير متوفر حالياً.',
+          en: 'Apple Sign-In is currently unavailable.',
+          ur: 'Apple سائن ان فی الحال دستیاب نہیں ہے۔',
+          hi: 'Apple साइन-इन अभी उपलब्ध नहीं है।',
+        ),
+      );
       return false;
     }
   }
 
   /// 📧 تسجيل الدخول بالبريد الإلكتروني وكلمة المرور (Sign In with Email & Password)
-  Future<bool> signInWithEmailAndPassword(String email, String password) async {
+  Future<bool> signInWithEmailAndPassword(
+    String email,
+    String password, {
+    String langCode = 'ar',
+  }) async {
     state = AuthState.loading();
     try {
       final firebaseAuth = await _ensureActiveFirebaseAuth();
       if (firebaseAuth == null) {
-        state = AuthState.unauthenticated(error: 'Firebase غير متوفر حالياً. يمكنك المتابعة كزائر.');
+        state = AuthState.unauthenticated(
+          error: AppTr.t(
+            langCode,
+            ar: 'Firebase غير متوفر حالياً. يمكنك المتابعة كزائر.',
+            en: 'Firebase is currently unavailable. You can continue as Guest.',
+            ur: 'Firebase فی الحال دستیاب نہیں ہے۔ آپ مہمان کے طور پر جاری رکھ سکتے ہیں۔',
+            hi: 'Firebase वर्तमान में उपलब्ध नहीं है। आप अतिथि के रूप में जारी रख सकते हैं।',
+          ),
+        );
         return false;
       }
 
@@ -437,27 +508,18 @@ class AuthNotifier extends StateNotifier<AuthState> {
         return true;
       }
 
-      state = AuthState.unauthenticated(error: 'فشل استرجاع بيانات المستخدم');
+      state = AuthState.unauthenticated(
+        error: AppTr.t(
+          langCode,
+          ar: 'فشل استرجاع بيانات المستخدم',
+          en: 'Failed to retrieve user profile.',
+          ur: 'صارف کا ڈیٹا حاصل کرنے میں ناکامی ہوئی۔',
+          hi: 'उपयोगकर्ता प्रोफ़ाइल प्राप्त करने में विफल।',
+        ),
+      );
       return false;
     } on fb_auth.FirebaseAuthException catch (e) {
-      String errorMsg = 'حدث خطأ أثناء تسجيل الدخول';
-      if (e.code == 'operation-not-allowed') {
-        errorMsg = 'خدمة تسجيل الدخول بالبريد الإلكتروني غير مفعّلة في لوحة تحكم المشروع (Firebase Console). يرجى تفعيل Email/Password في قسم Sign-in method.';
-      } else if (e.code == 'user-not-found') {
-        errorMsg = 'لا يوجد حساب مسجل بهذا البريد الإلكتروني. يمكنك إنشاء حساب جديد الآن.';
-      } else if (e.code == 'wrong-password' || e.code == 'invalid-credential') {
-        errorMsg = 'بيانات تسجيل الدخول أو كلمة المرور غير صحيحة. يرجى التأكد وإعادة المحاولة.';
-      } else if (e.code == 'invalid-email') {
-        errorMsg = 'صيغة البريد الإلكتروني غير صحيحة، يرجى إدخال بريد صالح مثل name@example.com.';
-      } else if (e.code == 'user-disabled') {
-        errorMsg = 'تم تعطيل هذا الحساب مؤقتاً من قبل الإدارة.';
-      } else if (e.code == 'network-request-failed') {
-        errorMsg = 'تعذر الاتصال بالسيرفر السحابي. يرجى التحقق من اتصالك بالإنترنت والمحاولة مجدداً.';
-      } else if (e.code == 'too-many-requests') {
-        errorMsg = 'تم حظر الطلبات مؤقتاً بسبب المحاولات المتكررة. يرجى الانتظار دقيقة واحدة ثم إعادة المحاولة.';
-      } else if (e.message != null && e.message!.isNotEmpty) {
-        errorMsg = e.message!;
-      }
+      final String errorMsg = _mapFirebaseAuthError(e, langCode: langCode, isSignUp: false);
       state = AuthState.unauthenticated(error: errorMsg, code: e.code);
       return false;
     } catch (e) {
@@ -466,13 +528,26 @@ class AuthNotifier extends StateNotifier<AuthState> {
     }
   }
 
-  /// 📝 إنشاء حساب جديد بالبريد الإلكتروني وكلمة المرور وتوليد كود OTP للتأكيد
-  Future<bool> signUpWithEmailAndPassword(String email, String password, String displayName) async {
+  /// 📝 إنشاء حساب جديد بالبريد الإلكتروني وكلمة المرور
+  Future<bool> signUpWithEmailAndPassword(
+    String email,
+    String password,
+    String displayName, {
+    String langCode = 'ar',
+  }) async {
     state = AuthState.loading();
     try {
       final firebaseAuth = await _ensureActiveFirebaseAuth();
       if (firebaseAuth == null) {
-        state = AuthState.unauthenticated(error: 'Firebase غير متوفر حالياً. يمكنك المتابعة كزائر.');
+        state = AuthState.unauthenticated(
+          error: AppTr.t(
+            langCode,
+            ar: 'Firebase غير متوفر حالياً. يمكنك المتابعة كزائر.',
+            en: 'Firebase is currently unavailable. You can continue as Guest.',
+            ur: 'Firebase فی الحال دستیاب نہیں ہے۔ آپ مہمان کے طور پر جاری رکھ سکتے ہیں۔',
+            hi: 'Firebase वर्तमान में उपलब्ध नहीं है। आप अतिथि के रूप में जारी रख सकते हैं।',
+          ),
+        );
         return false;
       }
 
@@ -523,30 +598,155 @@ class AuthNotifier extends StateNotifier<AuthState> {
         return true;
       }
 
-      state = AuthState.unauthenticated(error: 'فشل إنشاء الحساب الجديد');
+      state = AuthState.unauthenticated(
+        error: AppTr.t(
+          langCode,
+          ar: 'فشل إنشاء الحساب الجديد',
+          en: 'Failed to create new account.',
+          ur: 'نیا اکاؤنٹ بنانے میں ناکامی ہوئی۔',
+          hi: 'नया खाता बनाने में विफल।',
+        ),
+      );
       return false;
     } on fb_auth.FirebaseAuthException catch (e) {
-      String errorMsg = 'حدث خطأ أثناء إنشاء الحساب';
-      if (e.code == 'operation-not-allowed') {
-        errorMsg = 'خدمة تسجيل الدخول بالبريد الإلكتروني غير مفعّلة في لوحة تحكم المشروع (Firebase Console). يرجى تفعيل Email/Password في قسم Sign-in method.';
-      } else if (e.code == 'email-already-in-use') {
-        errorMsg = 'هذا البريد الإلكتروني مسجل بالفعل بحساب آخر. يمكنك الانتقال لتسجيل الدخول مباشرة.';
-      } else if (e.code == 'weak-password') {
-        errorMsg = 'كلمة المرور ضعيفة جداً، يرجى إدخال كلمة مرور تتكون من 6 خانات أو رموز أكثر قوة.';
-      } else if (e.code == 'invalid-email') {
-        errorMsg = 'صيغة البريد الإلكتروني غير صحيحة، يرجى إدخال بريد صالح مثل name@example.com.';
-      } else if (e.code == 'network-request-failed') {
-        errorMsg = 'تعذر الاتصال بالسيرفر السحابي. يرجى التحقق من اتصالك بالإنترنت والمحاولة مجدداً.';
-      } else if (e.code == 'too-many-requests') {
-        errorMsg = 'تم حظر الطلبات مؤقتاً بسبب المحاولات المتكررة. يرجى الانتظار دقيقة واحدة ثم إعادة المحاولة.';
-      } else if (e.message != null && e.message!.isNotEmpty) {
-        errorMsg = e.message!;
-      }
+      final String errorMsg = _mapFirebaseAuthError(e, langCode: langCode, isSignUp: true);
       state = AuthState.unauthenticated(error: errorMsg, code: e.code);
       return false;
     } catch (e) {
       state = AuthState.unauthenticated(error: e.toString());
       return false;
+    }
+  }
+
+  /// 🔑 إرسال رابط إعادة تعيين كلمة المرور عبر البريد الإلكتروني
+  Future<String?> sendPasswordResetEmail(
+    String email, {
+    String langCode = 'ar',
+  }) async {
+    try {
+      final firebaseAuth = await _ensureActiveFirebaseAuth();
+      if (firebaseAuth == null) {
+        return AppTr.t(
+          langCode,
+          ar: 'خدمة Firebase غير متوفرة حالياً.',
+          en: 'Firebase service is currently unavailable.',
+          ur: 'Firebase سروس فی الحال دستیاب نہیں ہے۔',
+          hi: 'Firebase सेवा वर्तमान में उपलब्ध नहीं है।',
+        );
+      }
+      await firebaseAuth.sendPasswordResetEmail(email: email.trim());
+      return null;
+    } on fb_auth.FirebaseAuthException catch (e) {
+      return _mapFirebaseAuthError(e, langCode: langCode, isSignUp: false);
+    } catch (e) {
+      return AppTr.t(
+        langCode,
+        ar: 'تعذر إرسال رابط إعادة التعيين حالياً: $e',
+        en: 'Unable to send reset link right now: $e',
+        ur: 'پاس ورڈ ری سیٹ لنک بھیجنے میں دشواری: $e',
+        hi: 'रीसेट लिंक भेजने में असमर्थ: $e',
+      );
+    }
+  }
+
+  String _mapFirebaseAuthError(
+    fb_auth.FirebaseAuthException e, {
+    required String langCode,
+    required bool isSignUp,
+  }) {
+    switch (e.code) {
+      case 'operation-not-allowed':
+        return AppTr.t(
+          langCode,
+          ar: 'خدمة تسجيل الدخول بالبريد الإلكتروني غير مفعّلة في لوحة تحكم المشروع (Firebase Console). يرجى تفعيل Email/Password في قسم Sign-in method.',
+          en: 'Email/Password sign-in is not enabled in Firebase Console. Please enable it under Authentication -> Sign-in method.',
+          ur: 'Firebase Console میں ای میل/پاس ورڈ سائن ان فعال نہیں ہے۔ براہ کرم Authentication -> Sign-in method میں اسے فعال کریں۔',
+          hi: 'Firebase Console में ईमेल/पासवर्ड साइन-इन सक्षम नहीं है। कृपया Authentication -> Sign-in method में इसे सक्षम करें।',
+        );
+      case 'user-not-found':
+        return AppTr.t(
+          langCode,
+          ar: 'لا يوجد حساب مسجل بهذا البريد الإلكتروني.',
+          en: 'No account found with this email address.',
+          ur: 'اس ای میل ایڈریس سے کوئی اکاؤنٹ رجسٹرڈ نہیں ہے۔',
+          hi: 'इस ईमेल पते से कोई खाता पंजीकृत नहीं है।',
+        );
+      case 'wrong-password':
+      case 'invalid-credential':
+        return AppTr.t(
+          langCode,
+          ar: 'بيانات تسجيل الدخول أو كلمة المرور غير صحيحة. يرجى التأكد وإعادة المحاولة.',
+          en: 'Invalid email or password. Please check your credentials and try again.',
+          ur: 'ای میل یا پاس ورڈ غلط ہے۔ براہ کرم چیک کریں اور دوبارہ کوشش کریں۔',
+          hi: 'अमान्य ईमेल या पासवर्ड। कृपया जांचें और पुनः प्रयास करें।',
+        );
+      case 'email-already-in-use':
+        return AppTr.t(
+          langCode,
+          ar: 'هذا البريد الإلكتروني مسجل بالفعل بحساب آخر. يمكنك الانتقال لتسجيل الدخول مباشرة.',
+          en: 'This email is already in use by another account. You can sign in directly.',
+          ur: 'یہ ای میل پہلے سے کسی دوسرے اکاؤنٹ میں استعمال ہو رہی ہے۔ آپ براہ راست سائن ان کر سکتے ہیں۔',
+          hi: 'यह ईमेल पहले से ही किसी अन्य खाते में उपयोग में है। आप सीधे साइन इन कर सकते हैं।',
+        );
+      case 'weak-password':
+        return AppTr.t(
+          langCode,
+          ar: 'كلمة المرور ضعيفة جداً، يرجى إدخال كلمة مرور تتكون من 6 خانات أو أكثر.',
+          en: 'Password is too weak. Please enter at least 6 characters.',
+          ur: 'پاس ورڈ بہت کمزور ہے۔ براہ کرم کم از کم 6 حروف درج کریں۔',
+          hi: 'पासवर्ड बहुत कमजोर है। कृपया कम से कम 6 अक्षर दर्ज करें।',
+        );
+      case 'invalid-email':
+        return AppTr.t(
+          langCode,
+          ar: 'صيغة البريد الإلكتروني غير صحيحة، يرجى إدخال بريد صالح مثل name@example.com.',
+          en: 'Invalid email format. Please enter a valid email like name@example.com.',
+          ur: 'ای میل کی شکل درست نہیں ہے۔ براہ کرم درست ای میل درج کریں جیسے name@example.com۔',
+          hi: 'ईमेल प्रारूप अमान्य है। कृपया name@example.com जैसा मान्य ईमेल दर्ज करें।',
+        );
+      case 'user-disabled':
+        return AppTr.t(
+          langCode,
+          ar: 'تم تعطيل هذا الحساب مؤقتاً من قبل الإدارة.',
+          en: 'This account has been temporarily disabled.',
+          ur: 'انتظامیہ کی طرف سے یہ اکاؤنٹ عارضی طور پر معطل کر دیا گیا ہے۔',
+          hi: 'यह खाता अस्थायी रूप से अक्षम कर दिया गया है।',
+        );
+      case 'network-request-failed':
+        return AppTr.t(
+          langCode,
+          ar: 'تعذر الاتصال بالسيرفر السحابي. يرجى التحقق من اتصالك بالإنترنت والمحاولة مجدداً.',
+          en: 'Network error. Please check your internet connection and try again.',
+          ur: 'نیٹ ورک کی خرابی۔ براہ کرم اپنا انٹرنیٹ کنکشن چیک کریں اور دوبارہ کوشش کریں۔',
+          hi: 'नेटवर्क त्रुटि। कृपया अपना इंटरनेट कनेक्शन जांचें और पुनः प्रयास करें।',
+        );
+      case 'too-many-requests':
+        return AppTr.t(
+          langCode,
+          ar: 'تم حظر الطلبات مؤقتاً بسبب المحاولات المتكررة. يرجى الانتظار دقيقة واحدة ثم إعادة المحاولة.',
+          en: 'Too many requests. Please wait a minute and try again.',
+          ur: 'بہت زیادہ کوششیں ہوئیں۔ براہ کرم ایک منٹ انتظار کریں اور دوبارہ کوشش کریں۔',
+          hi: 'बहुत अधिक प्रयास। कृपया एक मिनट प्रतीक्षा करें और पुनः प्रयास करें।',
+        );
+      default:
+        if (e.message != null && e.message!.isNotEmpty) {
+          return e.message!;
+        }
+        return isSignUp
+            ? AppTr.t(
+                langCode,
+                ar: 'حدث خطأ أثناء إنشاء الحساب',
+                en: 'An error occurred during sign up.',
+                ur: 'اکاؤنٹ بناتے وقت خرابی پیش آئی۔',
+                hi: 'साइन अप के दौरान एक त्रुटि हुई।',
+              )
+            : AppTr.t(
+                langCode,
+                ar: 'حدث خطأ أثناء تسجيل الدخول',
+                en: 'An error occurred during sign in.',
+                ur: 'لاگ ان کرتے وقت خرابی پیش آئی۔',
+                hi: 'साइन इन के दौरान एक त्रुटि हुई।',
+              );
     }
   }
 
@@ -756,12 +956,17 @@ class AuthNotifier extends StateNotifier<AuthState> {
   Future<void> signOut() async {
     state = AuthState.loading();
     try {
+      final previousUid = state.user?.uid;
       final firebaseAuth = await _ensureActiveFirebaseAuth();
       if (firebaseAuth != null) {
         await firebaseAuth.signOut();
       }
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(_userCacheKey);
+      await prefs.remove('cached_user_feedbacks');
+      if (previousUid != null) {
+        await prefs.remove('cached_user_feedbacks_$previousUid');
+      }
       state = AuthState.unauthenticated();
     } catch (e) {
       state = AuthState.unauthenticated(error: e.toString());
@@ -771,6 +976,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
   /// 🗑️ حذف الحساب بالكامل للامتثال لسياسات Google/Apple
   Future<bool> deleteAccount() async {
     try {
+      final previousUid = state.user?.uid;
       state = AuthState.loading();
       
       final firebaseAuth = await _ensureActiveFirebaseAuth();
@@ -790,6 +996,10 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(_userCacheKey);
+      await prefs.remove('cached_user_feedbacks');
+      if (previousUid != null) {
+        await prefs.remove('cached_user_feedbacks_$previousUid');
+      }
       
       state = AuthState.unauthenticated();
       return true;

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:dr_fix/core/localization/app_translations.dart';
 import 'package:dr_fix/main.dart';
 import 'package:dr_fix/presentation/providers/auth_provider.dart';
 import 'package:dr_fix/presentation/screens/comprehensive_design_screen.dart';
@@ -13,10 +14,11 @@ import 'package:dr_fix/presentation/screens/history_screen.dart';
 import 'package:dr_fix/presentation/screens/motor_rewinding_screen.dart';
 import 'package:dr_fix/presentation/screens/technician_break_screen.dart';
 import 'package:dr_fix/presentation/widgets/custom_drawer.dart';
+import 'package:dr_fix/presentation/widgets/language_selector_sheet.dart';
 
 class EngineeringCategory {
   final String id;
-  final String titleAr, titleEn;
+  final String titleAr, titleEn, titleUr, titleHi;
   final IconData icon;
   final Color themeColor;
 
@@ -24,9 +26,14 @@ class EngineeringCategory {
     required this.id,
     required this.titleAr,
     required this.titleEn,
+    required this.titleUr,
+    required this.titleHi,
     required this.icon,
     required this.themeColor,
   });
+
+  String titleFor(String langCode) =>
+      AppTr.t(langCode, ar: titleAr, en: titleEn, ur: titleUr, hi: titleHi);
 }
 
 final List<EngineeringCategory> engineeringCategories = [
@@ -34,6 +41,8 @@ final List<EngineeringCategory> engineeringCategories = [
     id: '1',
     titleAr: 'أنظمة صناعية',
     titleEn: 'Industrial Systems',
+    titleUr: 'صنعتی نظام',
+    titleHi: 'औद्योगिक प्रणालियाँ',
     icon: Icons.precision_manufacturing_rounded,
     themeColor: Colors.blue,
   ),
@@ -41,6 +50,8 @@ final List<EngineeringCategory> engineeringCategories = [
     id: '2',
     titleAr: 'كهرباء',
     titleEn: 'Electrical',
+    titleUr: 'الیکٹریکل',
+    titleHi: 'इलेक्ट्रिकल',
     icon: Icons.electric_bolt_rounded,
     themeColor: Colors.amber,
   ),
@@ -48,6 +59,8 @@ final List<EngineeringCategory> engineeringCategories = [
     id: '3',
     titleAr: 'ميكانيك',
     titleEn: 'Mechanical',
+    titleUr: 'مکینیکل',
+    titleHi: 'मैकेनिकल',
     icon: Icons.settings_applications_rounded,
     themeColor: Colors.blueGrey,
   ),
@@ -55,6 +68,8 @@ final List<EngineeringCategory> engineeringCategories = [
     id: '4',
     titleAr: 'أنظمة هيدروليك',
     titleEn: 'Hydraulics',
+    titleUr: 'ہائیڈرولک نظام',
+    titleHi: 'हाइड्रोलिक्स',
     icon: Icons.water_drop_rounded,
     themeColor: Colors.indigo,
   ),
@@ -62,6 +77,8 @@ final List<EngineeringCategory> engineeringCategories = [
     id: '5',
     titleAr: 'أجهزة منزلية',
     titleEn: 'Home Appliances',
+    titleUr: 'گھریلو آلات',
+    titleHi: 'घरेलू उपकरण',
     icon: Icons.kitchen_rounded,
     themeColor: Colors.deepOrange,
   ),
@@ -69,6 +86,8 @@ final List<EngineeringCategory> engineeringCategories = [
     id: '6',
     titleAr: 'تكييف وتبريد',
     titleEn: 'HVAC',
+    titleUr: 'ایئر کنڈیشننگ اور کولنگ',
+    titleHi: 'एसी और कूलिंग (HVAC)',
     icon: Icons.ac_unit_rounded,
     themeColor: Colors.cyan,
   ),
@@ -76,6 +95,8 @@ final List<EngineeringCategory> engineeringCategories = [
     id: '7',
     titleAr: 'سيارات ومركبات',
     titleEn: 'Automotive',
+    titleUr: 'گاڑیاں اور آٹوموٹیو',
+    titleHi: 'ऑटोमोबाइल और वाहन',
     icon: Icons.time_to_leave_rounded,
     themeColor: Colors.red,
   ),
@@ -83,6 +104,8 @@ final List<EngineeringCategory> engineeringCategories = [
     id: '8',
     titleAr: 'هواتف ذكية وأجهزة لوحية',
     titleEn: 'Smartphones & Mobile Devices',
+    titleUr: 'اسمارٹ فونز اور ٹیبلٹس',
+    titleHi: 'स्मार्टफोन और टैबलेट',
     icon: Icons.smartphone_rounded,
     themeColor: Colors.teal,
   ),
@@ -90,6 +113,8 @@ final List<EngineeringCategory> engineeringCategories = [
     id: '9',
     titleAr: 'أخرى',
     titleEn: 'Other',
+    titleUr: 'دیگر',
+    titleHi: 'अन्य',
     icon: Icons.more_horiz_rounded,
     themeColor: Colors.purple,
   ),
@@ -106,19 +131,22 @@ class HomeScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final localeState = ref.watch(localeProvider);
-    final bool isRtl = localeState.languageCode == 'ar';
+    final String lang = localeState.languageCode;
+    final bool isRtl = isRtlLocale(localeState);
     final searchQuery = ref.watch(homeSearchQueryProvider);
     final authState = ref.watch(authProvider);
 
+    final currentUser = authState.user;
     final bool hasRegisteredUser = authState.status == AuthStatus.authenticated &&
-        authState.user != null &&
-        !authState.user!.isGuest;
-    final String userName = (authState.user?.displayName?.trim().isNotEmpty ?? false)
-        ? authState.user!.displayName!.trim()
-        : (isRtl ? 'ضيفنا الكريم' : 'Guest');
+        currentUser != null &&
+        !currentUser.isGuest;
+    final String? rawDisplayName = currentUser?.displayName?.trim();
+    final String userName = (rawDisplayName != null && rawDisplayName.isNotEmpty)
+        ? rawDisplayName
+        : AppTr.t(lang, ar: 'ضيفنا الكريم', en: 'Guest', ur: 'معزز مہمان', hi: 'अतिथि');
 
     final filteredCategories = engineeringCategories.where((category) {
-      final title = isRtl ? category.titleAr : category.titleEn;
+      final title = category.titleFor(lang);
       return searchQuery.isEmpty ||
           title.toLowerCase().contains(searchQuery.toLowerCase());
     }).toList();
@@ -134,7 +162,7 @@ class HomeScreen extends ConsumerWidget {
           leading: Builder(
             builder: (ctx) => IconButton(
               icon: const Icon(Icons.menu_rounded, color: Color(0xFF1E293B)),
-              tooltip: isRtl ? 'القائمة الجانبية' : 'Menu',
+              tooltip: AppTr.t(lang, ar: 'القائمة الجانبية', en: 'Menu', ur: 'مینو', hi: 'मेनू'),
               onPressed: () => Scaffold.of(ctx).openDrawer(),
             ),
           ),
@@ -166,8 +194,13 @@ class HomeScreen extends ConsumerWidget {
           ),
           actions: [
             IconButton(
+              icon: const Icon(Icons.translate_rounded, color: _brandBlue),
+              tooltip: AppTr.t(lang, ar: 'تغيير اللغة', en: 'Language', ur: 'زبان تبدیل کریں', hi: 'भाषा बदलें'),
+              onPressed: () => showLanguageSelectorSheet(context, ref),
+            ),
+            IconButton(
               icon: const Icon(Icons.history_rounded, color: _brandBlue),
-              tooltip: isRtl ? 'سجل الفحوصات' : 'History',
+              tooltip: AppTr.t(lang, ar: 'سجل الفحوصات', en: 'History', ur: 'سابقہ ریکارڈ', hi: 'इतिहास'),
               onPressed: () {
                 Navigator.push(
                   context,
@@ -189,7 +222,7 @@ class HomeScreen extends ConsumerWidget {
                   children: [
                     // 1. البطاقة الترحيبية العلوية (Banner)
                     _buildWelcomeBanner(
-                      isRtl: isRtl,
+                      lang: lang,
                       hasRegisteredUser: hasRegisteredUser,
                       userName: userName,
                     ),
@@ -198,47 +231,67 @@ class HomeScreen extends ConsumerWidget {
                     // 2. قسم المسارات الهندسية الخمسة
                     _buildSectionTitle(
                       icon: Icons.hub_rounded,
-                      title: isRtl ? 'المسارات الهندسية' : 'Engineering Tracks',
+                      title: AppTr.t(lang, ar: 'المسارات الهندسية', en: 'Engineering Tracks', ur: 'انجینئرنگ ٹریکس', hi: 'इंजीनियरिंग ट्रैक्स'),
                     ),
                     const SizedBox(height: 10),
-                    _buildEngineeringTracksRow(context, isRtl),
+                    _buildEngineeringTracksRow(context, lang),
                     const SizedBox(height: 18),
 
                     // 3. شريط البحث الفوري
-                    _buildSearchBar(ref, isRtl),
+                    _buildSearchBar(ref, lang),
                     const SizedBox(height: 18),
 
                     // 4. عنوان أقسام الصيانة والتشخيص والشبكة المتجاوبة (9 بطاقات)
                     _buildSectionTitle(
                       icon: Icons.grid_view_rounded,
-                      title: isRtl
-                          ? 'أقسام الصيانة والتشخيص'
-                          : 'Maintenance & Diagnostics Categories',
+                      title: AppTr.t(
+                        lang,
+                        ar: 'أقسام الصيانة والتشخيص',
+                        en: 'Maintenance & Diagnostics Categories',
+                        ur: 'دیکھ بھال اور تشخیص کے شعبے',
+                        hi: 'रखरखाव और निदान श्रेणियाँ',
+                      ),
                     ),
                     const SizedBox(height: 10),
-                    _buildCategoriesGrid(context, isRtl, filteredCategories),
+                    _buildCategoriesGrid(context, lang, isRtl, filteredCategories),
                   ],
                 ),
               ),
             ),
           ),
         ),
-        bottomNavigationBar: _buildBottomNav(context, isRtl),
+        bottomNavigationBar: _buildBottomNav(context, lang),
       ),
     );
   }
 
   Widget _buildWelcomeBanner({
-    required bool isRtl,
+    required String lang,
     required bool hasRegisteredUser,
     required String userName,
   }) {
     final greeting = hasRegisteredUser
-        ? (isRtl ? 'مرحباً بعودتك، $userName' : 'Welcome back, $userName')
-        : (isRtl ? 'مرحباً بك في Dr. Fix' : 'Welcome to Dr. Fix');
-    final subtitle = isRtl
-        ? 'اختر مسارك الهندسي أو ابحث مباشرة عن الجهاز لبدء التشخيص الذكي'
-        : 'Choose your engineering track or search a system to start smart diagnostics';
+        ? AppTr.t(
+            lang,
+            ar: 'مرحباً بعودتك، $userName',
+            en: 'Welcome back, $userName',
+            ur: 'واپسی پر خوش آمدید، $userName',
+            hi: 'वापसी पर स्वागत है, $userName',
+          )
+        : AppTr.t(
+            lang,
+            ar: 'مرحباً بك في Dr. Fix',
+            en: 'Welcome to Dr. Fix',
+            ur: 'Dr. Fix میں خوش آمدید',
+            hi: 'Dr. Fix में आपका स्वागत है',
+          );
+    final subtitle = AppTr.t(
+      lang,
+      ar: 'اختر مسارك الهندسي أو ابحث مباشرة عن الجهاز لبدء التشخيص الذكي',
+      en: 'Choose your engineering track or search a system to start smart diagnostics',
+      ur: 'اپنا انجینئرنگ ٹریک منتخب کریں یا سمارٹ تشخیص شروع کرنے کے لیے سسٹم تلاش کریں',
+      hi: 'अपना इंजीनियरिंग ट्रैक चुनें या स्मार्ट निदान शुरू करने के लिए सिस्टम खोजें',
+    );
 
     return Container(
       padding: const EdgeInsets.all(18),
@@ -322,11 +375,12 @@ class HomeScreen extends ConsumerWidget {
     );
   }
 
-  Widget _buildEngineeringTracksRow(BuildContext context, bool isRtl) {
+  Widget _buildEngineeringTracksRow(BuildContext context, String lang) {
+    final avail = AppTr.t(lang, ar: 'متاح الآن', en: 'Available Now', ur: 'دستیاب', hi: 'उपलब्ध');
     final tracks = [
       _HomeTrackItem(
-        title: isRtl ? '1. الصيانة والتشخيص' : '1. Diagnostics',
-        badge: isRtl ? 'مفعّل' : 'Active',
+        title: AppTr.t(lang, ar: '1. الصيانة والتشخيص', en: '1. Diagnostics', ur: '1. تشخیص', hi: '1. निदान'),
+        badge: AppTr.t(lang, ar: 'مفعّل', en: 'Active', ur: 'فعال', hi: 'सक्रिय'),
         badgeColor: Colors.white,
         badgeBg: Colors.white.withValues(alpha: 0.22),
         icon: Icons.build_circle_rounded,
@@ -338,17 +392,21 @@ class HomeScreen extends ConsumerWidget {
               duration: const Duration(seconds: 2),
               backgroundColor: _brandBlue,
               content: Text(
-                isRtl
-                    ? 'مسار الصيانة والتشخيص مفعّل — اختر قسماً بالأسفل للبدء'
-                    : 'Diagnostics track active — select a category below to start',
+                AppTr.t(
+                  lang,
+                  ar: 'مسار الصيانة والتشخيص مفعّل — اختر قسماً بالأسفل للبدء',
+                  en: 'Diagnostics track active — select a category below to start',
+                  ur: 'تشخیصی ٹریک فعال ہے — شروع کرنے کے لیے نیچے کوئی شعبہ منتخب کریں',
+                  hi: 'निदान ट्रैक सक्रिय है — शुरू करने के लिए नीचे एक श्रेणी चुनें',
+                ),
               ),
             ),
           );
         },
       ),
       _HomeTrackItem(
-        title: isRtl ? '2. ورشة لف المحركات' : '2. Motor Rewinding',
-        badge: isRtl ? 'متاح الآن' : 'Available Now',
+        title: AppTr.t(lang, ar: '2. ورشة لف المحركات', en: '2. Motor Rewinding', ur: '2. موٹر ریوائنڈنگ', hi: '2. मोटर रिवाइंडिंग'),
+        badge: avail,
         badgeColor: const Color(0xFF047857),
         badgeBg: const Color(0xFFD1FAE5),
         icon: Icons.settings_suggest_rounded,
@@ -361,8 +419,8 @@ class HomeScreen extends ConsumerWidget {
         },
       ),
       _HomeTrackItem(
-        title: isRtl ? '3. التصميم الهندسي' : '3. Eng. Design',
-        badge: isRtl ? 'متاح الآن' : 'Available Now',
+        title: AppTr.t(lang, ar: '3. التصميم الهندسي', en: '3. Eng. Design', ur: '3. انجینئرنگ ڈیزائن', hi: '3. इंजीनियरिंग डिज़ाइन'),
+        badge: avail,
         badgeColor: const Color(0xFF047857),
         badgeBg: const Color(0xFFD1FAE5),
         icon: Icons.architecture_rounded,
@@ -375,8 +433,8 @@ class HomeScreen extends ConsumerWidget {
         },
       ),
       _HomeTrackItem(
-        title: isRtl ? '4. المشاريع الهندسية' : '4. Eng. Projects',
-        badge: isRtl ? 'متاح الآن' : 'Available Now',
+        title: AppTr.t(lang, ar: '4. المشاريع الهندسية', en: '4. Eng. Projects', ur: '4. پروجیکٹس', hi: '4. प्रोजेक्ट्स'),
+        badge: avail,
         badgeColor: const Color(0xFF047857),
         badgeBg: const Color(0xFFD1FAE5),
         icon: Icons.precision_manufacturing_rounded,
@@ -389,8 +447,8 @@ class HomeScreen extends ConsumerWidget {
         },
       ),
       _HomeTrackItem(
-        title: isRtl ? '5. الاستشارات الهندسية' : '5. Consultations',
-        badge: isRtl ? 'مجاني' : 'Free',
+        title: AppTr.t(lang, ar: '5. الاستشارات الهندسية', en: '5. Consultations', ur: '5. مشاورت', hi: '5. परामर्श'),
+        badge: AppTr.t(lang, ar: 'مجاني', en: 'Free', ur: 'مفت', hi: 'निःशुल्क'),
         badgeColor: const Color(0xFF047857),
         badgeBg: const Color(0xFFD1FAE5),
         icon: Icons.support_agent_rounded,
@@ -545,10 +603,14 @@ class HomeScreen extends ConsumerWidget {
     );
   }
 
-  Widget _buildSearchBar(WidgetRef ref, bool isRtl) {
-    final searchHint = isRtl
-        ? 'ابحث عن المشكلة أو القسم الهندسي...'
-        : 'Search for a fault or category...';
+  Widget _buildSearchBar(WidgetRef ref, String lang) {
+    final searchHint = AppTr.t(
+      lang,
+      ar: 'ابحث عن المشكلة أو القسم الهندسي...',
+      en: 'Search for a fault or category...',
+      ur: 'خرابی یا شعبہ تلاش کریں...',
+      hi: 'फॉल्ट या श्रेणी खोजें...',
+    );
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
@@ -571,6 +633,7 @@ class HomeScreen extends ConsumerWidget {
 
   Widget _buildCategoriesGrid(
     BuildContext context,
+    String lang,
     bool isRtl,
     List<EngineeringCategory> categories,
   ) {
@@ -584,7 +647,13 @@ class HomeScreen extends ConsumerWidget {
         ),
         child: Center(
           child: Text(
-            isRtl ? 'لا توجد أقسام تطابق بحثك' : 'No categories match your search',
+            AppTr.t(
+              lang,
+              ar: 'لا توجد أقسام تطابق بحثك',
+              en: 'No categories match your search',
+              ur: 'آپ کی تلاش سے کوئی شعبہ مطابقت نہیں رکھتا',
+              hi: 'आपकी खोज से कोई श्रेणी मेल नहीं खाती',
+            ),
             style: const TextStyle(color: Color(0xFF64748B), fontSize: 13),
           ),
         ),
@@ -605,6 +674,7 @@ class HomeScreen extends ConsumerWidget {
                 Expanded(
                   child: _buildCategoryCard(
                     context,
+                    lang,
                     isRtl,
                     categories[index],
                   ),
@@ -637,10 +707,11 @@ class HomeScreen extends ConsumerWidget {
 
   Widget _buildCategoryCard(
     BuildContext context,
+    String lang,
     bool isRtl,
     EngineeringCategory category,
   ) {
-    final String categoryTitle = isRtl ? category.titleAr : category.titleEn;
+    final String categoryTitle = category.titleFor(lang);
     final borderRadius = BorderRadius.circular(14);
 
     return Container(
@@ -713,7 +784,7 @@ class HomeScreen extends ConsumerWidget {
     );
   }
 
-  Widget _buildBottomNav(BuildContext context, bool isRtl) {
+  Widget _buildBottomNav(BuildContext context, String lang) {
     return Container(
       decoration: const BoxDecoration(
         color: Colors.white,
@@ -767,22 +838,22 @@ class HomeScreen extends ConsumerWidget {
                   NavigationDestination(
                     icon: const Icon(Icons.home_outlined, color: Color(0xFF64748B)),
                     selectedIcon: const Icon(Icons.home_rounded, color: _brandBlue),
-                    label: isRtl ? 'الرئيسية' : 'Home',
+                    label: AppTr.t(lang, ar: 'الرئيسية', en: 'Home', ur: 'ہوم', hi: 'होम'),
                   ),
                   NavigationDestination(
                     icon: const Icon(Icons.assignment_outlined, color: Color(0xFF64748B)),
                     selectedIcon: const Icon(Icons.assignment_rounded, color: _brandBlue),
-                    label: isRtl ? 'تقارير' : 'Reports',
+                    label: AppTr.t(lang, ar: 'تقارير', en: 'Reports', ur: 'رپورٹس', hi: 'रिपोर्ट्स'),
                   ),
                   NavigationDestination(
                     icon: const Icon(Icons.forum_outlined, color: Color(0xFF64748B)),
                     selectedIcon: const Icon(Icons.forum_rounded, color: _brandBlue),
-                    label: isRtl ? 'المجتمع' : 'Community',
+                    label: AppTr.t(lang, ar: 'المجتمع', en: 'Community', ur: 'کمیونٹی', hi: 'समुदाय'),
                   ),
                   NavigationDestination(
                     icon: const Icon(Icons.local_cafe_outlined, color: Color(0xFF64748B)),
                     selectedIcon: const Icon(Icons.local_cafe_rounded, color: _brandBlue),
-                    label: isRtl ? 'استراحة Dr. Fix' : 'Lounge',
+                    label: AppTr.t(lang, ar: 'استراحة Dr. Fix', en: 'Lounge', ur: 'لاؤنج', hi: 'लाउंज'),
                   ),
                 ],
               ),

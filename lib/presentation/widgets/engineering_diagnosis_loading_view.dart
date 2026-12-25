@@ -1,7 +1,8 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:dr_fix/core/localization/app_translations.dart';
 
-final List<String> engineeringLoadingPhrases = [
+const List<String> _loadingPhrasesAr = [
   "جاري إرسال البيانات والمعلومات الفنية...",
   "جاري إرسال وصف العطل...",
   "جاري إعداد التقرير للحالة...",
@@ -12,10 +13,48 @@ final List<String> engineeringLoadingPhrases = [
   "جاري إعداد المكونات وقطع الغيار المراد فحصها...",
 ];
 
+const List<String> _loadingPhrasesEn = [
+  "Sending technical data and specifications...",
+  "Sending fault description...",
+  "Preparing diagnostic case report...",
+  "Formulating possible root causes...",
+  "Ordering actionable inspection steps...",
+  "Preparing preventative maintenance guide...",
+  "Preparing safety & OSHA risk assessment...",
+  "Listing suspected components and spare parts...",
+];
+
+const List<String> _loadingPhrasesUr = [
+  "تکنیکی ڈیٹا اور معلومات بھیجی جا رہی ہیں...",
+  "خرابی کی تفصیل بھیجی جا رہی ہے...",
+  "کیس کی تشخیصی رپورٹ تیار کی جا رہی ہے...",
+  "ممکنہ اسباب کا تجزیہ کیا جا رہا ہے...",
+  "معائنہ اور حل کے مراحل ترتیب دیے جا رہے ہیں...",
+  "مشین کی دیکھ بھال کی رپورٹ تیار کی جا رہی ہے...",
+  "حفاظتی اور OSHA خطرات کا جائزہ تیار کیا جا رہا ہے...",
+  "مشتبہ پرزہ جات کی فہرست تیار کی جا رہی ہے...",
+];
+
+const List<String> _loadingPhrasesHi = [
+  "तकनीकी डेटा और जानकारी भेजी जा रही है...",
+  "खराबी का विवरण भेजा जा रहा है...",
+  "निदान रिपोर्ट तैयार की जा रही है...",
+  "संभावित कारणों का विश्लेषण किया जा रहा है...",
+  "निरीक्षण और समाधान के चरण व्यवस्थित किए जा रहे हैं...",
+  "निवारक रखरखाव मार्गदर्शिका तैयार की जा रही है...",
+  "सुरक्षा और OSHA जोखिम मूल्यांकन तैयार किया जा रहा है...",
+  "संदिग्ध पुर्जों और घटकों की सूची तैयार की जा रही है...",
+];
+
 /// مكون التحميل المعزول لمرحلة التشخيص الذكي مع تبديل دوري للعبارات كل 7 ثوانٍ
 class EngineeringDiagnosisLoadingView extends StatefulWidget {
   final bool isRtl;
-  const EngineeringDiagnosisLoadingView({super.key, required this.isRtl});
+  final String? langCode;
+  const EngineeringDiagnosisLoadingView({
+    super.key,
+    required this.isRtl,
+    this.langCode,
+  });
 
   @override
   State<EngineeringDiagnosisLoadingView> createState() => _EngineeringDiagnosisLoadingViewState();
@@ -25,13 +64,26 @@ class _EngineeringDiagnosisLoadingViewState extends State<EngineeringDiagnosisLo
   int _currentIndex = 0;
   Timer? _timer;
 
+  List<String> _phrasesFor(String code) {
+    switch (code) {
+      case 'ar':
+        return _loadingPhrasesAr;
+      case 'ur':
+        return _loadingPhrasesUr;
+      case 'hi':
+        return _loadingPhrasesHi;
+      default:
+        return _loadingPhrasesEn;
+    }
+  }
+
   @override
   void initState() {
     super.initState();
     _timer = Timer.periodic(const Duration(seconds: 7), (_) {
       if (mounted) {
         setState(() {
-          _currentIndex = (_currentIndex + 1) % engineeringLoadingPhrases.length;
+          _currentIndex = (_currentIndex + 1) % _loadingPhrasesAr.length;
         });
       }
     });
@@ -45,7 +97,9 @@ class _EngineeringDiagnosisLoadingViewState extends State<EngineeringDiagnosisLo
 
   @override
   Widget build(BuildContext context) {
-    final phrase = engineeringLoadingPhrases[_currentIndex];
+    final code = widget.langCode ?? (widget.isRtl ? 'ar' : 'en');
+    final phrase = _phrasesFor(code)[_currentIndex];
+    final font = AppTr.fontFamilyFor(code);
 
     return Center(
       child: Padding(
@@ -92,11 +146,11 @@ class _EngineeringDiagnosisLoadingViewState extends State<EngineeringDiagnosisLo
                   phrase,
                   key: ValueKey<int>(_currentIndex),
                   textAlign: TextAlign.center,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.bold,
-                    color: Color(0xFF1E293B),
-                    fontFamily: 'Tajawal',
+                    color: const Color(0xFF1E293B),
+                    fontFamily: font,
                     height: 1.5,
                   ),
                 ),

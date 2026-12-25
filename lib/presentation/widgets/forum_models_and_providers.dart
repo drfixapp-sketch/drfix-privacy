@@ -236,8 +236,8 @@ class ForumPost {
       'replies': replies.map((r) => r.toJson()).toList(),
       'is_approved': isApproved,
       'isApproved': isApproved,
-      if (chatLogs != null && chatLogs!.isNotEmpty) 'chat_logs': chatLogs,
-      if (createdAt != null) 'createdAt': createdAt!.toIso8601String(),
+      if (chatLogs != null && (chatLogs?.isNotEmpty ?? false)) 'chat_logs': chatLogs,
+      if (createdAt != null) 'createdAt': createdAt?.toIso8601String(),
     };
   }
 
@@ -257,8 +257,8 @@ class ForumPost {
       'views': views,
       'is_approved': isApproved,
       'status': isApproved ? 'active' : 'pending_approval',
-      'created_at': createdAt != null ? Timestamp.fromDate(createdAt!) : FieldValue.serverTimestamp(),
-      if (chatLogs != null && chatLogs!.isNotEmpty) 'chat_logs': chatLogs,
+      'created_at': createdAt != null ? Timestamp.fromDate(createdAt ?? DateTime.now()) : FieldValue.serverTimestamp(),
+      if (chatLogs != null && (chatLogs?.isNotEmpty ?? false)) 'chat_logs': chatLogs,
     };
   }
 }
@@ -487,8 +487,9 @@ class ForumNotifier extends StateNotifier<List<ForumPost>> {
       final pendingDoc = await db.collection('pending_faults').doc(id).get();
       Map<String, dynamic> docData = {};
 
-      if (pendingDoc.exists && pendingDoc.data() != null) {
-        docData = Map<String, dynamic>.from(pendingDoc.data()!);
+      final rawPendingData = pendingDoc.data();
+      if (pendingDoc.exists && rawPendingData != null) {
+        docData = Map<String, dynamic>.from(rawPendingData);
       } else if (targetPost != null) {
         docData = targetPost.toJson();
       }

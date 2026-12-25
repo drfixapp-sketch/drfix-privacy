@@ -1,12 +1,15 @@
 import 'dart:math' as math;
 
 import 'package:dio/dio.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:dr_fix/core/localization/app_translations.dart';
 import 'package:dr_fix/data/models/design_disciplines_config.dart';
 import 'package:dr_fix/data/models/engineering_design_model.dart';
 import 'package:dr_fix/data/network/ai_api_service.dart';
@@ -18,7 +21,73 @@ import 'package:dr_fix/presentation/screens/procurement_and_companies_screen.dar
 import 'package:dr_fix/presentation/widgets/custom_drawer.dart';
 
 class ComprehensiveDesignScreen extends ConsumerStatefulWidget {
-  const ComprehensiveDesignScreen({Key? key}) : super(key: key);
+  final String? initialSessionId;
+  const ComprehensiveDesignScreen({Key? key, this.initialSessionId}) : super(key: key);
+
+  static String _resolveScope(String? uid) {
+    if (uid != null && uid.trim().isNotEmpty) {
+      if (uid.startsWith('GUEST_') || uid == 'GUEST_USER') return 'guest';
+      return uid.trim();
+    }
+    if (Firebase.apps.isNotEmpty) {
+      final current = FirebaseAuth.instance.currentUser?.uid;
+      if (current != null && current.trim().isNotEmpty) return current.trim();
+    }
+    return 'guest';
+  }
+
+  static String _scopedSessionsKey(String? uid) =>
+      'dr_fix_design_sessions_v1_${_resolveScope(uid)}';
+  static String _scopedActiveIdKey(String? uid) =>
+      'dr_fix_active_design_id_v1_${_resolveScope(uid)}';
+
+  static Future<void> _migrateLegacy(SharedPreferences prefs, String? uid) async {
+    final sKey = _scopedSessionsKey(uid);
+    if (!prefs.containsKey(sKey) && prefs.containsKey('dr_fix_design_sessions_v1')) {
+      final legacy = prefs.getString('dr_fix_design_sessions_v1');
+      if (legacy != null && legacy.trim().isNotEmpty) {
+        await prefs.setString(sKey, legacy);
+      }
+      await prefs.remove('dr_fix_design_sessions_v1');
+    }
+    final aKey = _scopedActiveIdKey(uid);
+    if (!prefs.containsKey(aKey) && prefs.containsKey('dr_fix_active_design_id_v1')) {
+      final legacyA = prefs.getString('dr_fix_active_design_id_v1');
+      if (legacyA != null && legacyA.trim().isNotEmpty) {
+        await prefs.setString(aKey, legacyA);
+      }
+      await prefs.remove('dr_fix_active_design_id_v1');
+    }
+  }
+
+  static Future<List<EngineeringDesignSession>> loadSavedSessions({String? uid}) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await _migrateLegacy(prefs, uid);
+      final raw = prefs.getString(_scopedSessionsKey(uid));
+      if (raw == null || raw.trim().isEmpty) return [];
+      return EngineeringDesignSession.decodeList(raw);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<void> deleteSavedSession(String sessionId, {String? uid}) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final list = await loadSavedSessions(uid: uid);
+      list.removeWhere((s) => s.id == sessionId);
+      await prefs.setString(_scopedSessionsKey(uid), EngineeringDesignSession.encodeList(list));
+    } catch (_) {}
+  }
+
+  static Future<void> clearSavedSessions({String? uid}) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_scopedSessionsKey(uid));
+      await prefs.remove(_scopedActiveIdKey(uid));
+    } catch (_) {}
+  }
 
   @override
   ConsumerState<ComprehensiveDesignScreen> createState() =>
@@ -29,8 +98,6 @@ class _ComprehensiveDesignScreenState
     extends ConsumerState<ComprehensiveDesignScreen>
     with SingleTickerProviderStateMixin {
   static const Color _brandBlue = Color(0xFF0F75BC);
-  static const String _sessionsPrefsKey = 'dr_fix_design_sessions_v1';
-  static const String _activeSessionIdKey = 'dr_fix_active_design_id_v1';
 
   late final TabController _tabController;
 
@@ -104,11 +171,17 @@ class _ComprehensiveDesignScreenState
     super.dispose();
   }
 
+  String? get _currentUid => ref.read(authProvider).user?.uid;
+
   Future<void> _loadSessions() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(_sessionsPrefsKey);
-      final activeId = prefs.getString(_activeSessionIdKey);
+      final uid = _currentUid;
+      await ComprehensiveDesignScreen._migrateLegacy(prefs, uid);
+      final sKey = ComprehensiveDesignScreen._scopedSessionsKey(uid);
+      final aKey = ComprehensiveDesignScreen._scopedActiveIdKey(uid);
+      final raw = prefs.getString(sKey);
+      final activeId = widget.initialSessionId ?? prefs.getString(aKey);
 
       List<EngineeringDesignSession> loaded = [];
       if (raw != null && raw.trim().isNotEmpty) {
@@ -119,9 +192,8 @@ class _ComprehensiveDesignScreenState
       if (loaded.isEmpty) {
         active = EngineeringDesignSession.createDefault();
         loaded = [active];
-        await prefs.setString(
-            _sessionsPrefsKey, EngineeringDesignSession.encodeList(loaded));
-        await prefs.setString(_activeSessionIdKey, active.id);
+        await prefs.setString(sKey, EngineeringDesignSession.encodeList(loaded));
+        await prefs.setString(aKey, active.id);
       } else {
         active = loaded.firstWhere(
           (s) => s.id == activeId,
@@ -169,9 +241,12 @@ class _ComprehensiveDesignScreenState
     });
     try {
       final prefs = await SharedPreferences.getInstance();
+      final uid = _currentUid;
       await prefs.setString(
-          _sessionsPrefsKey, EngineeringDesignSession.encodeList(_sessions));
-      await prefs.setString(_activeSessionIdKey, updated.id);
+          ComprehensiveDesignScreen._scopedSessionsKey(uid),
+          EngineeringDesignSession.encodeList(_sessions));
+      await prefs.setString(
+          ComprehensiveDesignScreen._scopedActiveIdKey(uid), updated.id);
     } catch (_) {}
   }
 
@@ -196,9 +271,12 @@ class _ComprehensiveDesignScreenState
           duration: const Duration(seconds: 2),
           backgroundColor: const Color(0xFF059669),
           content: Text(
-            isRtl
-                ? 'تمت إضافة نتيجة (${entry.calculatorName}) إلى مذكرة التصميم'
-                : 'Added (${entry.calculatorName}) result to Design Memo',
+            _tr(
+              'تمت إضافة نتيجة (${entry.calculatorName}) إلى مذكرة التصميم',
+              'Added (${entry.calculatorName}) result to Design Memo',
+              '(${entry.calculatorName}) کا نتیجہ ڈیزائن میمو میں شامل کر دیا گیا',
+              '(${entry.calculatorName}) का परिणाम डिज़ाइन मेमो में जोड़ा गया',
+            ),
           ),
         ),
       );
@@ -237,9 +315,12 @@ class _ComprehensiveDesignScreenState
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    isRtl
-                        ? 'اكتمل الحد اليومي التجريبي (3/3)'
-                        : 'Daily Guest Limit Reached (3/3)',
+                    _tr(
+                      'اكتمل الحد اليومي التجريبي (3/3)',
+                      'Daily Guest Limit Reached (3/3)',
+                      'مہمان کی روزانہ حد مکمل ہو گئی (3/3)',
+                      'दैनिक अतिथि सीमा पूरी हो गई (3/3)',
+                    ),
                     style: const TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.bold,
@@ -250,9 +331,12 @@ class _ComprehensiveDesignScreenState
               ],
             ),
             content: Text(
-              isRtl
-                  ? 'لقد استنفدت المحاولات الـ 3 المخصصة للوضع التجريبي لهذا اليوم. للتمتع بتصميم ذكي غير محدود، يرجى تسجيل الدخول.'
-                  : 'You have reached your 3 daily guest AI attempts. Sign in or register for unlimited AI design.',
+              _tr(
+                'لقد استنفدت المحاولات الـ 3 المخصصة للوضع التجريبي لهذا اليوم. للتمتع بتصميم ذكي غير محدود، يرجى تسجيل الدخول.',
+                'You have reached your 3 daily guest AI attempts. Sign in or register for unlimited AI design.',
+                'آپ نے آج کے 3 آزمائشی مواقع استعمال کر لیے ہیں۔ لامحدود AI ڈیزائن کے لیے سائن ان یا رجسٹر کریں۔',
+                'आपने आज के लिए अपने 3 दैनिक अतिथि AI प्रयास पूरे कर लिए हैं। असीमित AI डिज़ाइन के लिए साइन इन या रजिस्टर करें।',
+              ),
               style: const TextStyle(
                 fontSize: 12.5,
                 color: Color(0xFF334155),
@@ -263,7 +347,7 @@ class _ComprehensiveDesignScreenState
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(ctx),
-                child: Text(isRtl ? 'إغلاق' : 'Close', style: const TextStyle(color: Colors.grey)),
+                child: Text(_tr('إغلاق', 'Close', 'بند کریں', 'बंद करें'), style: const TextStyle(color: Colors.grey)),
               ),
               ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
@@ -273,7 +357,7 @@ class _ComprehensiveDesignScreenState
                 ),
                 icon: const Icon(Icons.login_rounded, size: 16),
                 label: Text(
-                  isRtl ? 'تسجيل الدخول الآن' : 'Sign In Now',
+                  _tr('تسجيل الدخول الآن', 'Sign In Now', 'ابھی سائن ان کریں', 'अभी साइन इन करें'),
                   style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, fontFamily: 'Tajawal'),
                 ),
                 onPressed: () {
@@ -302,7 +386,12 @@ class _ComprehensiveDesignScreenState
     setState(() => _isGeneratingAi = true);
     final discipline = findDesignDiscipline(s.disciplineId);
     final calcContext = s.calculatorResults.isEmpty
-        ? (isRtl ? 'لا توجد حسابات مضافة بعد' : 'No calculator results attached yet')
+        ? _tr(
+            'لا توجد حسابات مضافة بعد',
+            'No calculator results attached yet',
+            'ابھی تک کوئی حسابی نتیجہ منسلک نہیں کیا گیا',
+            'अभी तक कोई कैलकुलेटर परिणाम संलग्न नहीं किया गया है',
+          )
         : s.calculatorResults
             .map((c) => '- ${c.calculatorName}: ${c.resultSummary}')
             .join('\n');
@@ -316,6 +405,15 @@ class _ComprehensiveDesignScreenState
       final orModel = (dotenv.env['OPENROUTER_MODEL']?.trim().isNotEmpty == true)
           ? dotenv.env['OPENROUTER_MODEL']!.trim()
           : 'openai/gpt-4o-mini';
+
+      final lang = ref.read(localeProvider).languageCode;
+      final targetLang = AppTr.t(
+        lang,
+        ar: 'العربية الهندسية الواضحة',
+        en: 'Clear Technical English',
+        ur: 'واضح تکنیکی اردو (Urdu)',
+        hi: 'स्पष्ट तकनीकी हिंदी (Hindi)',
+      );
 
       final prompt = '''
 أنت كبير مهندسي التصميم في منصة Dr. Fix.
@@ -332,7 +430,7 @@ $calcContext
 3. قائمة المكونات والمواد المبدئية (BOM)
 4. الأكواد الهندسية المرجعية ومتطلبات السلامة.
 
-اللغة: ${isRtl ? 'العربية الهندسية الواضحة' : 'Clear Technical English'}.
+اللغة: $targetLang.
 ''';
 
       String? result;
@@ -390,9 +488,12 @@ $calcContext
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              isRtl
-                  ? 'تعذر توليد مذكرة التصميم حالياً. تحقق من الشبكة ومفتاح API.'
-                  : 'Unable to generate design memo right now. Check network & API key.',
+              _tr(
+                'تعذر توليد مذكرة التصميم حالياً. تحقق من الشبكة ومفتاح API.',
+                'Unable to generate design memo right now. Check network & API key.',
+                'اس وقت ڈیزائن میمو تیار نہیں ہو سکا۔ نیٹ ورک اور API کلید چیک کریں۔',
+                'अभी डिज़ाइन मेमो जनरेट नहीं किया जा सका। नेटवर्क और API कुंजी जांचें।',
+              ),
             ),
           ),
         );
@@ -419,6 +520,7 @@ $calcContext
       await PdfExportService.exportAndShareEngineeringDesignReport(
         s,
         isRtl,
+        langCode: ref.read(localeProvider).languageCode,
         sharePositionOrigin: origin,
       );
     } catch (e) {
@@ -426,7 +528,14 @@ $calcContext
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             backgroundColor: Colors.red.shade700,
-            content: Text(isRtl ? 'تعذر تصدير PDF: $e' : 'PDF export failed: $e'),
+            content: Text(
+              _tr(
+                'تعذر تصدير PDF: $e',
+                'PDF export failed: $e',
+                'PDF ایکسپورٹ ناکام رہا: $e',
+                'PDF निर्यात विफल रहा: $e',
+              ),
+            ),
           ),
         );
       }
@@ -437,7 +546,9 @@ $calcContext
 
   @override
   Widget build(BuildContext context) {
-    final bool isRtl = ref.watch(localeProvider).languageCode == 'ar';
+    final locale = ref.watch(localeProvider);
+    final lang = locale.languageCode;
+    final bool isRtl = isRtlLocale(locale);
     final session = _activeSession;
 
     return Directionality(
@@ -466,7 +577,12 @@ $calcContext
               ),
               const SizedBox(width: 8),
               Text(
-                isRtl ? 'التصميم الهندسي الشامل' : 'Engineering Design',
+                _tr(
+                  'التصميم الهندسي الشامل',
+                  'Engineering Design',
+                  'جامع انجینئرنگ ڈیزائن',
+                  'व्यापक इंजीनियरिंग डिज़ाइन',
+                ),
                 style: const TextStyle(
                   fontSize: 15.5,
                   fontWeight: FontWeight.w800,
@@ -477,7 +593,7 @@ $calcContext
           ),
           actions: [
             IconButton(
-              tooltip: isRtl ? 'تصميم جديد' : 'New Design',
+              tooltip: _tr('تصميم جديد', 'New Design', 'نیا ڈیزائن', 'नया डिज़ाइन'),
               icon: const Icon(Icons.add_circle_outline_rounded, color: _brandBlue),
               onPressed: () => _createNewSession(isRtl),
             ),
@@ -496,9 +612,9 @@ $calcContext
               fontFamily: 'Tajawal',
             ),
             tabs: [
-              Tab(text: isRtl ? '1. الحاسبات الهندسية' : '1. Calculators'),
-              Tab(text: isRtl ? '2. استوديو التصميم AI' : '2. AI Design Studio'),
-              Tab(text: isRtl ? '3. المذكرة وPDF' : '3. Memo & PDF'),
+              Tab(text: _tr('1. الحاسبات الهندسية', '1. Calculators', '1. کیلکولیٹرز', '1. कैलकुलेटर')),
+              Tab(text: _tr('2. استوديو التصميم AI', '2. AI Design Studio', '2. AI ڈیزائن اسٹوڈیو', '2. AI डिज़ाइन स्टूडियो')),
+              Tab(text: _tr('3. المذكرة وPDF', '3. Memo & PDF', '3. میمو اور PDF', '3. मेमो और PDF')),
             ],
           ),
         ),
@@ -551,7 +667,12 @@ $calcContext
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  isRtl ? 'ماذا تريد أن تصمم؟' : 'What would you like to design?',
+                  _tr(
+                    'ماذا تريد أن تصمم؟',
+                    'What would you like to design?',
+                    'آپ کیا ڈیزائن کرنا چاہتے ہیں؟',
+                    'आप क्या डिज़ाइन करना चाहते हैं?',
+                  ),
                   style: const TextStyle(
                     fontSize: 13.5,
                     fontWeight: FontWeight.w800,
@@ -572,7 +693,7 @@ $calcContext
                     items: _sessions.map((s) {
                       final lbl = s.projectName.trim().isNotEmpty
                           ? s.projectName.trim()
-                          : (isRtl ? 'جلسة تصميم' : 'Design Session');
+                          : _tr('جلسة تصميم', 'Design Session', 'ڈیزائن سیشن', 'डिज़ाइन सत्र');
                       return DropdownMenuItem(value: s.id, child: Text(lbl));
                     }).toList(),
                     onChanged: (id) {
@@ -644,6 +765,11 @@ $calcContext
     );
   }
 
+  String get _lang => ref.read(localeProvider).languageCode;
+
+  String _tr(String ar, String en, String ur, String hi) =>
+      AppTr.t(_lang, ar: ar, en: en, ur: ur, hi: hi);
+
   // ════════════════════════════════════════════════════════════════
   // التبويب 1: الحاسبات الهندسية السريعة (Offline)
   // ════════════════════════════════════════════════════════════════
@@ -703,20 +829,31 @@ $calcContext
       orElse: () => stdBreakers.last,
     );
 
-    final formulaText = isRtl
-        ? 'المعادلة: I = P/(√3·V·cosφ) | ΔV% = (k·I·L·ρ / (A·V))×100 | افتراض: cosφ=0.85، حد الهبوط 3%'
-        : 'Formula: I = P/(√3·V·cosφ) | ΔV% = (k·I·L·ρ / (A·V))×100 | Assumes cosφ=0.85, 3% max drop';
+    final formulaText = _tr(
+      'المعادلة: I = P/(√3·V·cosφ) | ΔV% = (k·I·L·ρ / (A·V))×100 | افتراض: cosφ=0.85، حد الهبوط 3%',
+      'Formula: I = P/(√3·V·cosφ) | ΔV% = (k·I·L·ρ / (A·V))×100 | Assumes cosφ=0.85, 3% max drop',
+      'فارمولا: I = P/(√3·V·cosφ) | ΔV% = (k·I·L·ρ / (A·V))×100 | مفروضہ: cosφ=0.85، زیادہ سے زیادہ کمی 3%',
+      'सूत्र: I = P/(√3·V·cosφ) | ΔV% = (k·I·L·ρ / (A·V))×100 | मान: cosφ=0.85, अधिकतम गिरावट 3%',
+    );
 
     return _CalcCard(
       icon: Icons.cable_rounded,
-      title: isRtl
-          ? '1. حاسبة مقطع الكابل وهبوط الجهد والقاطع'
-          : '1. Cable, Voltage Drop & Breaker Sizing',
+      title: _tr(
+        '1. حاسبة مقطع الكابل وهبوط الجهد والقاطع',
+        '1. Cable, Voltage Drop & Breaker Sizing',
+        '1. کیبل، وولٹیج ڈراپ اور بریکر کیلکولیٹر',
+        '1. केबल, वोल्टेज ड्रॉप और ब्रेकर आकार',
+      ),
       formulaNote: formulaText,
       onAddToMemo: () => _addCalcResultToMemo(
         DesignCalcEntry(
           id: 'CALC_${DateTime.now().millisecondsSinceEpoch}',
-          calculatorName: isRtl ? 'حاسبة الكابل والقاطع' : 'Cable & Breaker Sizing',
+          calculatorName: _tr(
+            'حاسبة الكابل والقاطع',
+            'Cable & Breaker Sizing',
+            'کیبل اور بریکر کیلکولیٹر',
+            'केबल और ब्रेकर आकार',
+          ),
           inputsSummary: '$kw kW, ${v.toInt()}V, ${len.toInt()}m, ${_cCopper ? "Cu" : "Al"}',
           formulaAndAssumptions: formulaText,
           resultSummary:
@@ -729,29 +866,33 @@ $calcContext
       child: Column(
         children: [
           _responsiveThreeFields(
-            _numField(_cLoadKwCtrl, isRtl ? 'الحمل (kW)' : 'Load (kW)'),
-            _numField(_cVoltageCtrl, isRtl ? 'الجهد (V)' : 'Voltage (V)'),
-            _numField(_cLengthCtrl, isRtl ? 'الطول (m)' : 'Length (m)'),
+            _numField(_cLoadKwCtrl, _tr('الحمل (kW)', 'Load (kW)', 'لوڈ (kW)', 'लोड (kW)')),
+            _numField(_cVoltageCtrl, _tr('الجهد (V)', 'Voltage (V)', 'وولٹیج (V)', 'वोल्टेज (V)')),
+            _numField(_cLengthCtrl, _tr('الطول (m)', 'Length (m)', 'لمبائی (m)', 'लंबाई (m)')),
           ),
           const SizedBox(height: 8),
           Row(
             children: [
               Expanded(
                 child: _toggleDropdown<bool>(
-                  label: isRtl ? 'الطور' : 'Phase',
+                  label: _tr('الطور', 'Phase', 'فیز', 'फ़ेज़'),
                   value: _cThreePhase,
                   items: const [true, false],
-                  itemLabel: (v) => v ? (isRtl ? '3 فاز' : '3-Phase') : (isRtl ? '1 فاز' : '1-Phase'),
+                  itemLabel: (v) => v
+                      ? _tr('3 فاز', '3-Phase', '3 فیز', '3-फ़ेज़')
+                      : _tr('1 فاز', '1-Phase', '1 فیز', '1-फ़ेज़'),
                   onChanged: (v) => setState(() => _cThreePhase = v ?? true),
                 ),
               ),
               const SizedBox(width: 8),
               Expanded(
                 child: _toggleDropdown<bool>(
-                  label: isRtl ? 'المعدن' : 'Conductor',
+                  label: _tr('المعدن', 'Conductor', 'موصل', 'कंडक्टर'),
                   value: _cCopper,
                   items: const [true, false],
-                  itemLabel: (v) => v ? (isRtl ? 'نحاس (Cu)' : 'Copper') : (isRtl ? 'ألومنيوم (Al)' : 'Aluminum'),
+                  itemLabel: (v) => v
+                      ? _tr('نحاس (Cu)', 'Copper', 'تانبا (Cu)', 'तांबा (Cu)')
+                      : _tr('ألومنيوم (Al)', 'Aluminum', 'ایلومینیم (Al)', 'एल्यूमीनियम (Al)'),
                   onChanged: (v) => setState(() => _cCopper = v ?? true),
                 ),
               ),
@@ -759,10 +900,10 @@ $calcContext
           ),
           const SizedBox(height: 10),
           _ResultBox(rows: [
-            _ResultRow(isRtl ? 'التيار المحسوب' : 'Load Current', '${current.toStringAsFixed(1)} A'),
-            _ResultRow(isRtl ? 'مقطع الكابل المقترح' : 'Suggested Cable', '$selectedArea mm²', highlight: true),
-            _ResultRow(isRtl ? 'هبوط الجهد' : 'Voltage Drop', '${vDropPct.toStringAsFixed(2)} %'),
-            _ResultRow(isRtl ? 'سعة القاطع المقترح' : 'Suggested Breaker', '$breaker A', highlight: true),
+            _ResultRow(_tr('التيار المحسوب', 'Load Current', 'لوڈ کرنٹ', 'लोड करंट'), '${current.toStringAsFixed(1)} A'),
+            _ResultRow(_tr('مقطع الكابل المقترح', 'Suggested Cable', 'تجویز کردہ کیبل', 'सुझाया गया केबल'), '$selectedArea mm²', highlight: true),
+            _ResultRow(_tr('هبوط الجهد', 'Voltage Drop', 'وولٹیج ڈراپ', 'वोल्टेज ड्रॉप'), '${vDropPct.toStringAsFixed(2)} %'),
+            _ResultRow(_tr('سعة القاطع المقترح', 'Suggested Breaker', 'تجویز کردہ بریکر', 'सुझाया गया ब्रेकर'), '$breaker A', highlight: true),
           ]),
         ],
       ),
@@ -779,20 +920,31 @@ $calcContext
     final double btu = (area * factor * heightMult) + (people * 600);
     final double tons = btu / 12000.0;
 
-    final formulaText = isRtl
-        ? 'المعادلة: BTU = (المساحة × معامل الحمل × معامل الارتفاع) + (الأشخاص × 600) | 1 Ton = 12,000 BTU/hr'
-        : 'Formula: BTU = (Area × LoadFactor × HeightFactor) + (People × 600) | 1 Ton = 12,000 BTU/hr';
+    final formulaText = _tr(
+      'المعادلة: BTU = (المساحة × معامل الحمل × معامل الارتفاع) + (الأشخاص × 600) | 1 Ton = 12,000 BTU/hr',
+      'Formula: BTU = (Area × LoadFactor × HeightFactor) + (People × 600) | 1 Ton = 12,000 BTU/hr',
+      'فارمولا: BTU = (رقبہ × لوڈ فیکٹر × اونچائی فیکٹر) + (افراد × 600) | 1 Ton = 12,000 BTU/hr',
+      'सूत्र: BTU = (क्षेत्रफल × लोड फ़ैक्टर × ऊँचाई फ़ैक्टर) + (व्यक्ति × 600) | 1 Ton = 12,000 BTU/hr',
+    );
 
     return _CalcCard(
       icon: Icons.ac_unit_rounded,
-      title: isRtl
-          ? '2. حاسبة الأحمال الحرارية والتكييف (HVAC)'
-          : '2. HVAC Cooling Load Calculator',
+      title: _tr(
+        '2. حاسبة الأحمال الحرارية والتكييف (HVAC)',
+        '2. HVAC Cooling Load Calculator',
+        '2. HVAC کولنگ لوڈ کیلکولیٹر',
+        '2. HVAC कूलिंग लोड कैलकुलेटर',
+      ),
       formulaNote: formulaText,
       onAddToMemo: () => _addCalcResultToMemo(
         DesignCalcEntry(
           id: 'CALC_${DateTime.now().millisecondsSinceEpoch}',
-          calculatorName: isRtl ? 'حاسبة التكييف HVAC' : 'HVAC Cooling Load',
+          calculatorName: _tr(
+            'حاسبة التكييف HVAC',
+            'HVAC Cooling Load',
+            'HVAC کولنگ لوڈ',
+            'HVAC कूलिंग लोड',
+          ),
           inputsSummary: '${area}m², H=${height}m, $people ppl, $_hExposure',
           formulaAndAssumptions: formulaText,
           resultSummary: '${btu.toStringAsFixed(0)} BTU/hr (${tons.toStringAsFixed(2)} Ton)',
@@ -804,24 +956,26 @@ $calcContext
       child: Column(
         children: [
           _responsiveThreeFields(
-            _numField(_hAreaCtrl, isRtl ? 'المساحة (m²)' : 'Area (m²)'),
-            _numField(_hHeightCtrl, isRtl ? 'الارتفاع (m)' : 'Height (m)'),
-            _numField(_hPeopleCtrl, isRtl ? 'الأشخاص' : 'People'),
+            _numField(_hAreaCtrl, _tr('المساحة (m²)', 'Area (m²)', 'رقبہ (m²)', 'क्षेत्रफल (m²)')),
+            _numField(_hHeightCtrl, _tr('الارتفاع (m)', 'Height (m)', 'اونچائی (m)', 'ऊँचाई (m)')),
+            _numField(_hPeopleCtrl, _tr('الأشخاص', 'People', 'افراد', 'व्यक्ति')),
           ),
           const SizedBox(height: 8),
           _toggleDropdown<String>(
-            label: isRtl ? 'التعرض للشمس / العزل' : 'Sun Exposure / Insulation',
+            label: _tr('التعرض للشمس / العزل', 'Sun Exposure / Insulation', 'دھوپ / انسولیشن', 'धूप / इन्सुलेशन'),
             value: _hExposure,
             items: const ['Low', 'Medium', 'High'],
             itemLabel: (v) => v == 'Low'
-                ? (isRtl ? 'منخفض (عزل ممتاز)' : 'Low (Well Insulated)')
-                : (v == 'High' ? (isRtl ? 'مرتفع (واجهة شمسية)' : 'High (Sun Exposed)') : (isRtl ? 'متوسط' : 'Medium')),
+                ? _tr('منخفض (عزل ممتاز)', 'Low (Well Insulated)', 'کم (بہترین انسولیشن)', 'कम (अच्छा इन्सुलेशन)')
+                : (v == 'High'
+                    ? _tr('مرتفع (واجهة شمسية)', 'High (Sun Exposed)', 'زیادہ (دھوپ والا رخ)', 'उच्च (धूप के संपर्क में)')
+                    : _tr('متوسط', 'Medium', 'درمیانہ', 'मध्यम')),
             onChanged: (v) => setState(() => _hExposure = v ?? 'Medium'),
           ),
           const SizedBox(height: 10),
           _ResultBox(rows: [
-            _ResultRow(isRtl ? 'السعة الحرارية المطلوبة' : 'Cooling Capacity', '${btu.toStringAsFixed(0)} BTU/hr', highlight: true),
-            _ResultRow(isRtl ? 'القدرة بالطن التبريدي' : 'Refrigeration Tons', '${tons.toStringAsFixed(2)} Ton', highlight: true),
+            _ResultRow(_tr('السعة الحرارية المطلوبة', 'Cooling Capacity', 'کولنگ کی گنجائش', 'कूलिंग क्षमता'), '${btu.toStringAsFixed(0)} BTU/hr', highlight: true),
+            _ResultRow(_tr('القدرة بالطن التبريدي', 'Refrigeration Tons', 'ریفریجریشن ٹن', 'रेफ्रिजरेशन टन'), '${tons.toStringAsFixed(2)} Ton', highlight: true),
           ]),
         ],
       ),
@@ -838,20 +992,26 @@ $calcContext
     final double motorKw = shaftKw * 1.15; // 15% safety margin
     final double motorHp = motorKw / 0.746;
 
-    final formulaText = isRtl
-        ? 'المعادلة: P_hyd = ρ·g·Q·H | P_motor = (P_hyd / η) × 1.15 | افتراض: ماء ρ=1000 kg/m³ وهامش أمان 15%'
-        : 'Formula: P_hyd = ρ·g·Q·H | P_motor = (P_hyd / η) × 1.15 | Assumes water ρ=1000 kg/m³ & 15% margin';
+    final formulaText = _tr(
+      'المعادلة: P_hyd = ρ·g·Q·H | P_motor = (P_hyd / η) × 1.15 | افتراض: ماء ρ=1000 kg/m³ وهامش أمان 15%',
+      'Formula: P_hyd = ρ·g·Q·H | P_motor = (P_hyd / η) × 1.15 | Assumes water ρ=1000 kg/m³ & 15% margin',
+      'فارمولا: P_hyd = ρ·g·Q·H | P_motor = (P_hyd / η) × 1.15 | مفروضہ: پانی ρ=1000 kg/m³ اور 15% مارجن',
+      'सूत्र: P_hyd = ρ·g·Q·H | P_motor = (P_hyd / η) × 1.15 | मान: पानी ρ=1000 kg/m³ और 15% मार्जिन',
+    );
 
     return _CalcCard(
       icon: Icons.water_drop_rounded,
-      title: isRtl
-          ? '3. حاسبة قدرة المضخات الهيدروليكية'
-          : '3. Hydraulic Pump Power Calculator',
+      title: _tr(
+        '3. حاسبة قدرة المضخات الهيدروليكية',
+        '3. Hydraulic Pump Power Calculator',
+        '3. ہائیڈرولک پمپ پاور کیلکولیٹر',
+        '3. हाइड्रोलिक पंप पावर कैलकुलेटर',
+      ),
       formulaNote: formulaText,
       onAddToMemo: () => _addCalcResultToMemo(
         DesignCalcEntry(
           id: 'CALC_${DateTime.now().millisecondsSinceEpoch}',
-          calculatorName: isRtl ? 'حاسبة المضخات' : 'Pump Power Sizing',
+          calculatorName: _tr('حاسبة المضخات', 'Pump Power Sizing', 'پمپ پاور سائزنگ', 'पंप पावर साइज़िंग'),
           inputsSummary: 'Q=$qM3h m³/h, H=${head}m, η=$effPct%',
           formulaAndAssumptions: formulaText,
           resultSummary: 'Hyd=${hydKw.toStringAsFixed(2)}kW | Motor=${motorKw.toStringAsFixed(2)}kW (${motorHp.toStringAsFixed(1)} HP)',
@@ -863,14 +1023,14 @@ $calcContext
       child: Column(
         children: [
           _responsiveThreeFields(
-            _numField(_pFlowCtrl, isRtl ? 'التدفق (m³/h)' : 'Flow (m³/h)'),
-            _numField(_pHeadCtrl, isRtl ? 'الرفع (m)' : 'Head (m)'),
-            _numField(_pEffCtrl, isRtl ? 'الكفاءة (%)' : 'Eff (%)'),
+            _numField(_pFlowCtrl, _tr('التدفق (m³/h)', 'Flow (m³/h)', 'بہاؤ (m³/h)', 'प्रवाह (m³/h)')),
+            _numField(_pHeadCtrl, _tr('الرفع (m)', 'Head (m)', 'ہیڈ (m)', 'हेड (m)')),
+            _numField(_pEffCtrl, _tr('الكفاءة (%)', 'Eff (%)', 'کارکردگی (%)', 'दक्षता (%)')),
           ),
           const SizedBox(height: 10),
           _ResultBox(rows: [
-            _ResultRow(isRtl ? 'القدرة الهيدروليكية' : 'Hydraulic Power', '${hydKw.toStringAsFixed(2)} kW'),
-            _ResultRow(isRtl ? 'قدرة المحرك الموصى بها' : 'Recommended Motor', '${motorKw.toStringAsFixed(2)} kW (${motorHp.toStringAsFixed(1)} HP)', highlight: true),
+            _ResultRow(_tr('القدرة الهيدروليكية', 'Hydraulic Power', 'ہائیڈرولک پاور', 'हाइड्रोलिक पावर'), '${hydKw.toStringAsFixed(2)} kW'),
+            _ResultRow(_tr('قدرة المحرك الموصى بها', 'Recommended Motor', 'تجویز کردہ موٹر', 'अनुशंसित मोटर'), '${motorKw.toStringAsFixed(2)} kW (${motorHp.toStringAsFixed(1)} HP)', highlight: true),
           ]),
         ],
       ),
@@ -904,7 +1064,12 @@ $calcContext
       onAddToMemo: () => _addCalcResultToMemo(
         DesignCalcEntry(
           id: 'CALC_${DateTime.now().millisecondsSinceEpoch}',
-          calculatorName: isRtl ? 'حاسبة الطاقة الشمسية' : 'Solar PV Sizing',
+          calculatorName: _tr(
+            'حاسبة الطاقة الشمسية',
+            'Solar PV Sizing',
+            'سولر PV سائزنگ',
+            'सोलर PV साइज़िंग',
+          ),
           inputsSummary: '$dailyKwh kWh/day, ${sunHrs}h sun, ${panelWp}Wp, ${sysVolt}V',
           formulaAndAssumptions: formulaText,
           resultSummary: '$panelCount panels (${requiredKwPeak.toStringAsFixed(2)}kWp) | Inv=${inverterKw.toStringAsFixed(1)}kW | Bat=${batteryKwh.toStringAsFixed(1)}kWh (${batteryAh.toStringAsFixed(0)}Ah)',
@@ -917,24 +1082,24 @@ $calcContext
         children: [
           Row(
             children: [
-              Expanded(child: _numField(_sDailyKwhCtrl, isRtl ? 'الاستهلاك (kWh/يوم)' : 'Daily kWh')),
+              Expanded(child: _numField(_sDailyKwhCtrl, _tr('الاستهلاك (kWh/يوم)', 'Daily kWh', 'روزانہ kWh', 'दैनिक kWh'))),
               const SizedBox(width: 8),
-              Expanded(child: _numField(_sSunHoursCtrl, isRtl ? 'ساعات الشمس' : 'Sun Hours')),
+              Expanded(child: _numField(_sSunHoursCtrl, _tr('ساعات الشمس', 'Sun Hours', 'دھوپ کے گھنٹے', 'धूप के घंटे'))),
             ],
           ),
           const SizedBox(height: 8),
           Row(
             children: [
-              Expanded(child: _numField(_sPanelWpCtrl, isRtl ? 'قدرة اللوح (Wp)' : 'Panel (Wp)')),
+              Expanded(child: _numField(_sPanelWpCtrl, _tr('قدرة اللوح (Wp)', 'Panel (Wp)', 'پینل (Wp)', 'पैनल (Wp)'))),
               const SizedBox(width: 8),
-              Expanded(child: _numField(_sSysVoltCtrl, isRtl ? 'جهد البطاريات (V)' : 'System V')),
+              Expanded(child: _numField(_sSysVoltCtrl, _tr('جهد البطاريات (V)', 'System V', 'سسٹم V', 'सिस्टम V'))),
             ],
           ),
           const SizedBox(height: 10),
           _ResultBox(rows: [
-            _ResultRow(isRtl ? 'القدرة الشمسية وعدد الألواح' : 'Array & Panels', '$panelCount × ${panelWp.toInt()}Wp (${requiredKwPeak.toStringAsFixed(2)} kWp)', highlight: true),
-            _ResultRow(isRtl ? 'سعة الانفرتر المقترحة' : 'Inverter Size', '${inverterKw.toStringAsFixed(1)} kW'),
-            _ResultRow(isRtl ? 'بنك البطاريات (ليثيوم 80% DoD)' : 'Battery Bank (80% DoD)', '${batteryKwh.toStringAsFixed(1)} kWh (${batteryAh.toStringAsFixed(0)} Ah)', highlight: true),
+            _ResultRow(_tr('القدرة الشمسية وعدد الألواح', 'Array & Panels', 'سولر صف اور پینلز', 'सोलर सरणी और पैनल'), '$panelCount × ${panelWp.toInt()}Wp (${requiredKwPeak.toStringAsFixed(2)} kWp)', highlight: true),
+            _ResultRow(_tr('سعة الانفرتر المقترحة', 'Inverter Size', 'تجویز کردہ انورٹر', 'अनुशंसित इन्वर्टर'), '${inverterKw.toStringAsFixed(1)} kW'),
+            _ResultRow(_tr('بنك البطاريات (ليثيوم 80% DoD)', 'Battery Bank (80% DoD)', 'بیٹری بینک (80% DoD)', 'बैटरी बैंक (80% DoD)'), '${batteryKwh.toStringAsFixed(1)} kWh (${batteryAh.toStringAsFixed(0)} Ah)', highlight: true),
           ]),
         ],
       ),
@@ -954,14 +1119,22 @@ $calcContext
         children: [
           _SectionShell(
             icon: Icons.auto_awesome_rounded,
-            title: isRtl ? 'استوديو التصميم الهندسي الذكي' : 'AI Engineering Design Studio',
+            title: _tr(
+              'استوديو التصميم الهندسي الذكي',
+              'AI Engineering Design Studio',
+              'AI انجینئرنگ ڈیزائن اسٹوڈیو',
+              'AI इंजीनियरिंग डिज़ाइन स्टूडियो',
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  isRtl
-                      ? 'الأكواد المرجعية للتخصص: ${discipline.referenceCodes.join(" • ")}'
-                      : 'Discipline Reference Codes: ${discipline.referenceCodes.join(" • ")}',
+                  _tr(
+                    'الأكواد المرجعية للتخصص: ${discipline.referenceCodes.join(" • ")}',
+                    'Discipline Reference Codes: ${discipline.referenceCodes.join(" • ")}',
+                    'شعبے کے حوالہ جاتی کوڈز: ${discipline.referenceCodes.join(" • ")}',
+                    'अनुशासन संदर्भ कोड: ${discipline.referenceCodes.join(" • ")}',
+                  ),
                   style: const TextStyle(fontSize: 11, color: _brandBlue, fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 8),
@@ -969,9 +1142,12 @@ $calcContext
                   controller: _briefCtrl,
                   maxLines: 3,
                   decoration: _inputDecoration(
-                    isRtl
-                        ? 'صف فكرة أو متطلبات التصميم بالتفصيل...'
-                        : 'Describe your design idea & requirements...',
+                    _tr(
+                      'صف فكرة أو متطلبات التصميم بالتفصيل...',
+                      'Describe your design idea & requirements...',
+                      'اپنے ڈیزائن کا خیال اور ضروریات تفصیل سے بیان کریں...',
+                      'अपने डिज़ाइन का विचार और आवश्यकताएँ विस्तार से बताएं...',
+                    ),
                   ),
                   onChanged: (v) => _saveSession(session.copyWith(designBrief: v)),
                 ),
@@ -994,7 +1170,12 @@ $calcContext
                           )
                         : const Icon(Icons.auto_awesome_rounded, size: 18),
                     label: Text(
-                      isRtl ? 'توليد مذكرة التصميم وقائمة BOM' : 'Generate Design Memo & BOM',
+                      _tr(
+                        'توليد مذكرة التصميم وقائمة BOM',
+                        'Generate Design Memo & BOM',
+                        'ڈیزائن میمو اور BOM تیار کریں',
+                        'डिज़ाइन मेमो और BOM जनरेट करें',
+                      ),
                       style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold),
                     ),
                   ),
@@ -1004,7 +1185,12 @@ $calcContext
                   controller: _aiMemoCtrl,
                   maxLines: 8,
                   decoration: _inputDecoration(
-                    isRtl ? 'مذكرة التصميم المولدة (قابلة للتعديل)' : 'Generated Design Memo (Editable)',
+                    _tr(
+                      'مذكرة التصميم المولدة (قابلة للتعديل)',
+                      'Generated Design Memo (Editable)',
+                      'تیار کردہ ڈیزائن میمو (قابلِ تدوین)',
+                      'जनरेट किया गया डिज़ाइन मेमो (संपादन योग्य)',
+                    ),
                   ),
                   onChanged: (v) => _saveSession(session.copyWith(aiDesignMemo: v)),
                 ),
@@ -1034,7 +1220,12 @@ $calcContext
                   },
                   icon: const Icon(Icons.store_mall_directory_rounded, size: 18),
                   label: Text(
-                    isRtl ? 'البحث عن المكونات والموردين' : 'Find Components & Suppliers',
+                    _tr(
+                      'البحث عن المكونات والموردين',
+                      'Find Components & Suppliers',
+                      'اجزاء اور سپلائرز تلاش کریں',
+                      'घटक और आपूर्तिकर्ता खोजें',
+                    ),
                     style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
                   ),
                 ),
@@ -1057,12 +1248,19 @@ $calcContext
         children: [
           _SectionShell(
             icon: Icons.edit_document,
-            title: isRtl ? 'بيانات مذكرة التصميم' : 'Design Memo Metadata',
+            title: _tr(
+              'بيانات مذكرة التصميم',
+              'Design Memo Metadata',
+              'ڈیزائن میمو کی تفصیلات',
+              'डिज़ाइन मेमो विवरण',
+            ),
             child: Column(
               children: [
                 TextField(
                   controller: _projectNameCtrl,
-                  decoration: _inputDecoration(isRtl ? 'اسم المشروع / التصميم' : 'Project / Design Name'),
+                  decoration: _inputDecoration(
+                    _tr('اسم المشروع / التصميم', 'Project / Design Name', 'پروجیکٹ / ڈیزائن کا نام', 'परियोजना / डिज़ाइन का नाम'),
+                  ),
                   onChanged: (v) => _saveSession(session.copyWith(projectName: v)),
                 ),
                 const SizedBox(height: 10),
@@ -1072,7 +1270,9 @@ $calcContext
                       flex: 2,
                       child: TextField(
                         controller: _designerNameCtrl,
-                        decoration: _inputDecoration(isRtl ? 'اسم المصمم / المهندس' : 'Designer Name'),
+                        decoration: _inputDecoration(
+                          _tr('اسم المصمم / المهندس', 'Designer Name', 'ڈیزائنر / انجینئر کا نام', 'डिज़ाइनर / इंजीनियर का नाम'),
+                        ),
                         onChanged: (v) => _saveSession(session.copyWith(designerName: v)),
                       ),
                     ),
@@ -1080,7 +1280,9 @@ $calcContext
                     Expanded(
                       child: TextField(
                         controller: _versionCtrl,
-                        decoration: _inputDecoration(isRtl ? 'الإصدار' : 'Version'),
+                        decoration: _inputDecoration(
+                          _tr('الإصدار', 'Version', 'ورژن', 'संस्करण'),
+                        ),
                         onChanged: (v) => _saveSession(session.copyWith(version: v)),
                       ),
                     ),
@@ -1090,7 +1292,9 @@ $calcContext
                 TextField(
                   controller: _notesCtrl,
                   maxLines: 3,
-                  decoration: _inputDecoration(isRtl ? 'ملاحظات إضافية' : 'Additional Notes'),
+                  decoration: _inputDecoration(
+                    _tr('ملاحظات إضافية', 'Additional Notes', 'اضافی نوٹس', 'अतिरिक्त नोट्स'),
+                  ),
                   onChanged: (v) => _saveSession(session.copyWith(notes: v)),
                 ),
               ],
@@ -1104,9 +1308,12 @@ $calcContext
                 : 'Attached Calculations (${session.calculatorResults.length})',
             child: session.calculatorResults.isEmpty
                 ? Text(
-                    isRtl
-                        ? 'لم تضف أي حسابات بعد. استخدم زر "إضافة النتيجة إلى مذكرة التصميم" في التبويب الأول.'
-                        : 'No calculations attached yet. Use "Add Result to Design Memo" in Tab 1.',
+                    _tr(
+                      'لم تضف أي حسابات بعد. استخدم زر "إضافة النتيجة إلى مذكرة التصميم" في التبويب الأول.',
+                      'No calculations attached yet. Use "Add Result to Design Memo" in Tab 1.',
+                      'ابھی تک کوئی حساب شامل نہیں کیا گیا۔ پہلے ٹیب میں "نتیجہ ڈیزائن میمو میں شامل کریں" استعمال کریں۔',
+                      'अभी तक कोई गणना संलग्न नहीं की गई है। पहले टैब में "डिज़ाइन मेमो में परिणाम जोड़ें" का उपयोग करें।',
+                    ),
                     style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
                   )
                 : Column(
@@ -1186,7 +1393,12 @@ $calcContext
                       )
                     : const Icon(Icons.picture_as_pdf_rounded, size: 20),
                 label: Text(
-                  isRtl ? 'تصدير تقرير التصميم الهندسي PDF' : 'Export Engineering Design PDF',
+                  _tr(
+                    'تصدير تقرير التصميم الهندسي PDF',
+                    'Export Engineering Design PDF',
+                    'انجینئرنگ ڈیزائن PDF ایکسپورٹ کریں',
+                    'इंजीनियरिंग डिज़ाइन PDF निर्यात करें',
+                  ),
                   style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
                 ),
               ),
@@ -1357,7 +1569,13 @@ class _CalcCard extends StatelessWidget {
             onPressed: onAddToMemo,
             icon: const Icon(Icons.playlist_add_rounded, size: 18),
             label: Text(
-              isRtl ? 'إضافة النتيجة إلى مذكرة التصميم' : 'Add Result to Design Memo',
+              AppTr.t(
+                Localizations.localeOf(context).languageCode,
+                ar: 'إضافة النتيجة إلى مذكرة التصميم',
+                en: 'Add Result to Design Memo',
+                ur: 'نتیجہ ڈیزائن میمو میں شامل کریں',
+                hi: 'डिज़ाइन मेमो में परिणाम जोड़ें',
+              ),
               style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
             ),
           ),

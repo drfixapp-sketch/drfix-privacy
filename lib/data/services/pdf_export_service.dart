@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:share_plus/share_plus.dart';
+import 'package:dr_fix/core/localization/app_translations.dart';
 import '../models/design_disciplines_config.dart';
 import '../models/diagnostic_report_model.dart';
 import '../models/engineering_design_model.dart';
@@ -51,12 +52,38 @@ class PdfExportService {
         .replaceAll('η', 'eta')
         .replaceAll('√', 'sqrt');
 
-    // الإبقاء فقط على الأحرف الإنجليزية واللاتينية القياسية، الأرقام، علامات الترقيم، والأبجدية العربية
+    // الإبقاء فقط على الأحرف الإنجليزية واللاتينية القياسية، الأرقام، علامات الترقيم، العربية/الأردية، والهندية (Devanagari)
     cleaned = cleaned.replaceAll(
-      RegExp(r'[^\x09\x0A\x0D\x20-\x7E\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]'),
+      RegExp(r'[^\x09\x0A\x0D\x20-\x7E\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\u0900-\u097F\uFB50-\uFDFF\uFE70-\uFEFF]'),
       '',
     );
     return cleaned.replaceAll(RegExp(r' {2,}'), ' ').trim();
+  }
+
+  static Future<({pw.Font regular, pw.Font bold})> _loadPdfFonts({
+    required bool isRtl,
+    String? langCode,
+  }) async {
+    final code = langCode ?? (isRtl ? 'ar' : 'en');
+    String regularPath = 'assets/fonts/Tajawal-Regular.ttf';
+    String boldPath = 'assets/fonts/Tajawal-Bold.ttf';
+
+    if (code == 'ur') {
+      regularPath = 'assets/fonts/NotoNaskhArabic-Regular.ttf';
+      boldPath = 'assets/fonts/NotoNaskhArabic-Bold.ttf';
+    } else if (code == 'hi') {
+      regularPath = 'assets/fonts/NotoSansDevanagari-Regular.ttf';
+      boldPath = 'assets/fonts/NotoSansDevanagari-Bold.ttf';
+    }
+
+    final regularData = await rootBundle.load(regularPath);
+    final boldData = await rootBundle.load(boldPath);
+    return (regular: pw.Font.ttf(regularData), bold: pw.Font.ttf(boldData));
+  }
+
+  static pw.TextDirection _pdfDirection({required bool isRtl, String? langCode}) {
+    final code = langCode ?? (isRtl ? 'ar' : 'en');
+    return isRtlCode(code) ? pw.TextDirection.rtl : pw.TextDirection.ltr;
   }
 
   static String _cleanMarkdownForPdf(String text) {
@@ -70,17 +97,17 @@ class PdfExportService {
     return _sanitizePdfText(noMd);
   }
 
-  /// يولّد ملف PDF منسقاً باللغة المختارة (RTL للعربية / LTR للإنجليزية) ويفتحه للمشاركة الفورية.
+  /// يولّد ملف PDF منسقاً باللغة المختارة (RTL للعربية/الأردية / LTR للإنجليزية/الهندية) ويفتحه للمشاركة الفورية.
   static Future<void> exportAndShareReport({
     required DiagnosticReportModel report,
     List<DiagnosticChatMessage> chatHistory = const [],
     required bool isRtl,
+    String? langCode,
     Rect? sharePositionOrigin,
   }) async {
-    final regularData = await rootBundle.load('assets/fonts/Tajawal-Regular.ttf');
-    final boldData = await rootBundle.load('assets/fonts/Tajawal-Bold.ttf');
-    final regularFont = pw.Font.ttf(regularData);
-    final boldFont = pw.Font.ttf(boldData);
+    final fonts = await _loadPdfFonts(isRtl: isRtl, langCode: langCode);
+    final regularFont = fonts.regular;
+    final boldFont = fonts.bold;
 
     final pdf = pw.Document();
     final now = DateTime.now();
@@ -88,7 +115,7 @@ class PdfExportService {
         '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')} '
         '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
 
-    final textDirection = isRtl ? pw.TextDirection.rtl : pw.TextDirection.ltr;
+    final textDirection = _pdfDirection(isRtl: isRtl, langCode: langCode);
 
     pdf.addPage(
       pw.MultiPage(
@@ -102,7 +129,7 @@ class PdfExportService {
           ),
         ),
         header: (context) => _buildHeader(isRtl: isRtl, dateStr: dateStr),
-        footer: (context) => _buildFooter(context: context, isRtl: isRtl),
+        footer: (context) => _buildFooter(context: context, isRtl: isRtl, langCode: langCode),
         build: (context) => [
           pw.SizedBox(height: 12),
           if (_hasUserDeviceInfo(report)) ...[
@@ -213,7 +240,23 @@ class PdfExportService {
   static pw.Widget _buildFooter({
     required pw.Context context,
     required bool isRtl,
+    String? langCode,
   }) {
+    final code = langCode ?? (isRtl ? 'ar' : 'en');
+    final promoText = AppTr.t(
+      code,
+      ar: 'تم إنشاء هذا التقرير مجاناً عبر منصة Dr. Fix — https://drfix-app.com',
+      en: 'Generated for free via Dr. Fix Platform — https://drfix-app.com',
+      ur: 'یہ رپورٹ Dr. Fix پلیٹ فارم کے ذریعے مفت تیار کی گئی — https://drfix-app.com',
+      hi: 'यह रिपोर्ट Dr. Fix प्लेटफॉर्म द्वारा निःशुल्क बनाई गई — https://drfix-app.com',
+    );
+    final pageText = AppTr.t(
+      code,
+      ar: 'صفحة ${context.pageNumber} من ${context.pagesCount}',
+      en: 'Page ${context.pageNumber} of ${context.pagesCount}',
+      ur: 'صفحہ ${context.pageNumber} از ${context.pagesCount}',
+      hi: 'पृष्ठ ${context.pageNumber} / ${context.pagesCount}',
+    );
     return pw.Container(
       padding: const pw.EdgeInsets.only(top: 8),
       decoration: const pw.BoxDecoration(
@@ -222,15 +265,16 @@ class PdfExportService {
       child: pw.Row(
         mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
         children: [
-          pw.Text(
-            'Dr. Fix AI Maintenance Assistant',
-            style: const pw.TextStyle(fontSize: 9, color: _mutedText),
+          pw.Expanded(
+            child: pw.Text(
+              _sanitizePdfText(promoText),
+              style: const pw.TextStyle(fontSize: 8.5, color: _mutedText),
+            ),
           ),
+          pw.SizedBox(width: 8),
           pw.Text(
-            isRtl
-                ? 'صفحة ${context.pageNumber} من ${context.pagesCount}'
-                : 'Page ${context.pageNumber} of ${context.pagesCount}',
-            style: const pw.TextStyle(fontSize: 9, color: _mutedText),
+            _sanitizePdfText(pageText),
+            style: const pw.TextStyle(fontSize: 8.5, color: _mutedText),
           ),
         ],
       ),
@@ -650,9 +694,10 @@ class PdfExportService {
     );
   }
 
-  /// يولّد بطاقة بيانات لف محرك كهربائي بصيغة PDF ثنائية اللغة (RTL/LTR) ويشاركها عبر الموبايل والويب.
+  /// يولّد بطاقة بيانات لف محرك كهربائي بصيغة PDF ثنائية/رباعية اللغة ويشاركها عبر الموبايل والويب.
   static Future<void> exportAndShareMotorRewindingCard({
     required bool isRtl,
+    String? langCode,
     required String power,
     required String voltage,
     required String frequency,
@@ -667,10 +712,9 @@ class PdfExportService {
     String notes = '',
     Rect? sharePositionOrigin,
   }) async {
-    final regularData = await rootBundle.load('assets/fonts/Tajawal-Regular.ttf');
-    final boldData = await rootBundle.load('assets/fonts/Tajawal-Bold.ttf');
-    final regularFont = pw.Font.ttf(regularData);
-    final boldFont = pw.Font.ttf(boldData);
+    final fonts = await _loadPdfFonts(isRtl: isRtl, langCode: langCode);
+    final regularFont = fonts.regular;
+    final boldFont = fonts.bold;
 
     final pdf = pw.Document();
     final now = DateTime.now();
@@ -678,7 +722,7 @@ class PdfExportService {
         '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')} '
         '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
 
-    final textDirection = isRtl ? pw.TextDirection.rtl : pw.TextDirection.ltr;
+    final textDirection = _pdfDirection(isRtl: isRtl, langCode: langCode);
 
     String val(String input) {
       final s = _sanitizePdfText(input);
@@ -714,7 +758,7 @@ class PdfExportService {
           ),
         ),
         header: (context) => _buildHeader(isRtl: isRtl, dateStr: dateStr),
-        footer: (context) => _buildFooter(context: context, isRtl: isRtl),
+        footer: (context) => _buildFooter(context: context, isRtl: isRtl, langCode: langCode),
         build: (context) => [
           pw.SizedBox(height: 12),
           pw.Container(
@@ -1091,16 +1135,16 @@ class PdfExportService {
     );
   }
 
-  /// يولّد التقرير الهندسي الشامل للمشروع بصيغة PDF ثنائية اللغة (RTL/LTR) مع الصور وخانات التوقيع.
+  /// يولّد التقرير الهندسي الشامل للمشروع بصيغة PDF مع الصور وخانات التوقيع.
   static Future<void> exportAndShareEngineeringProjectReport(
     EngineeringProjectModel project,
     bool isRtl, {
+    String? langCode,
     Rect? sharePositionOrigin,
   }) async {
-    final regularData = await rootBundle.load('assets/fonts/Tajawal-Regular.ttf');
-    final boldData = await rootBundle.load('assets/fonts/Tajawal-Bold.ttf');
-    final regularFont = pw.Font.ttf(regularData);
-    final boldFont = pw.Font.ttf(boldData);
+    final fonts = await _loadPdfFonts(isRtl: isRtl, langCode: langCode);
+    final regularFont = fonts.regular;
+    final boldFont = fonts.bold;
 
     final pdf = pw.Document();
     final now = DateTime.now();
@@ -1108,7 +1152,7 @@ class PdfExportService {
         '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')} '
         '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
 
-    final textDirection = isRtl ? pw.TextDirection.rtl : pw.TextDirection.ltr;
+    final textDirection = _pdfDirection(isRtl: isRtl, langCode: langCode);
     final int progressPct = (project.calculateProgress() * 100).round();
     final int totalChecks = project.checklists.length;
     final int doneChecks = project.checklists.where((c) => c.isCompleted).length;
@@ -1129,7 +1173,7 @@ class PdfExportService {
           theme: pw.ThemeData.withFont(base: regularFont, bold: boldFont),
         ),
         header: (context) => _buildHeader(isRtl: isRtl, dateStr: dateStr),
-        footer: (context) => _buildFooter(context: context, isRtl: isRtl),
+        footer: (context) => _buildFooter(context: context, isRtl: isRtl, langCode: langCode),
         build: (context) => [
           pw.SizedBox(height: 10),
           // ترويسة المشروع ورقمه وإصداره ونسبة الإنجاز
@@ -1600,16 +1644,16 @@ class PdfExportService {
     );
   }
 
-  /// يولّد تقرير التصميم الهندسي الشامل بصيغة PDF ثنائية اللغة (RTL/LTR) مع نتائج الحاسبات ومذكرة AI.
+  /// يولّد تقرير التصميم الهندسي الشامل بصيغة PDF مع نتائج الحاسبات ومذكرة AI.
   static Future<void> exportAndShareEngineeringDesignReport(
     EngineeringDesignSession session,
     bool isRtl, {
+    String? langCode,
     Rect? sharePositionOrigin,
   }) async {
-    final regularData = await rootBundle.load('assets/fonts/Tajawal-Regular.ttf');
-    final boldData = await rootBundle.load('assets/fonts/Tajawal-Bold.ttf');
-    final regularFont = pw.Font.ttf(regularData);
-    final boldFont = pw.Font.ttf(boldData);
+    final fonts = await _loadPdfFonts(isRtl: isRtl, langCode: langCode);
+    final regularFont = fonts.regular;
+    final boldFont = fonts.bold;
 
     final pdf = pw.Document();
     final now = DateTime.now();
@@ -1617,7 +1661,7 @@ class PdfExportService {
         '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')} '
         '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
 
-    final textDirection = isRtl ? pw.TextDirection.rtl : pw.TextDirection.ltr;
+    final textDirection = _pdfDirection(isRtl: isRtl, langCode: langCode);
     final discipline = findDesignDiscipline(session.disciplineId);
 
     String safeVal(String v) {
@@ -1634,7 +1678,7 @@ class PdfExportService {
           theme: pw.ThemeData.withFont(base: regularFont, bold: boldFont),
         ),
         header: (context) => _buildHeader(isRtl: isRtl, dateStr: dateStr),
-        footer: (context) => _buildFooter(context: context, isRtl: isRtl),
+        footer: (context) => _buildFooter(context: context, isRtl: isRtl, langCode: langCode),
         build: (context) => [
           pw.SizedBox(height: 10),
           pw.Container(
@@ -1834,16 +1878,16 @@ class PdfExportService {
     );
   }
 
-  /// يولّد بطاقة العطل الموثق من الموسوعة الهندسية بصيغة PDF ثنائية اللغة (RTL/LTR).
+  /// يولّد بطاقة العطل الموثق من الموسوعة الهندسية بصيغة PDF متعددة اللغات (RTL/LTR).
   static Future<void> exportAndShareVerifiedFaultReport(
     VerifiedFault fault,
     bool isRtl, {
+    String? langCode,
     Rect? sharePositionOrigin,
   }) async {
-    final regularData = await rootBundle.load('assets/fonts/Tajawal-Regular.ttf');
-    final boldData = await rootBundle.load('assets/fonts/Tajawal-Bold.ttf');
-    final regularFont = pw.Font.ttf(regularData);
-    final boldFont = pw.Font.ttf(boldData);
+    final fonts = await _loadPdfFonts(isRtl: isRtl, langCode: langCode);
+    final regularFont = fonts.regular;
+    final boldFont = fonts.bold;
 
     final pdf = pw.Document();
     final now = DateTime.now();
@@ -1854,7 +1898,7 @@ class PdfExportService {
     final faultDate =
         '${fault.createdAt.year}-${fault.createdAt.month.toString().padLeft(2, '0')}-${fault.createdAt.day.toString().padLeft(2, '0')}';
 
-    final textDirection = isRtl ? pw.TextDirection.rtl : pw.TextDirection.ltr;
+    final textDirection = _pdfDirection(isRtl: isRtl, langCode: langCode);
 
     pdf.addPage(
       pw.MultiPage(
@@ -1865,7 +1909,7 @@ class PdfExportService {
           theme: pw.ThemeData.withFont(base: regularFont, bold: boldFont),
         ),
         header: (context) => _buildHeader(isRtl: isRtl, dateStr: dateStr),
-        footer: (context) => _buildFooter(context: context, isRtl: isRtl),
+        footer: (context) => _buildFooter(context: context, isRtl: isRtl, langCode: langCode),
         build: (context) => [
           pw.SizedBox(height: 12),
           pw.Container(
@@ -1973,17 +2017,17 @@ class PdfExportService {
     );
   }
 
-  /// يولّد ملف PDF لمناقشة مجتمع الخبرات (السؤال والحلول المعتمدة) ثنائي اللغة.
+  /// يولّد ملف PDF لمناقشة مجتمع الخبرات (السؤال والحلول المعتمدة) متعدد اللغات.
   static Future<void> exportAndShareForumPostReport({
     required ForumPost post,
     required List<ForumReply> approvedReplies,
     required bool isRtl,
+    String? langCode,
     Rect? sharePositionOrigin,
   }) async {
-    final regularData = await rootBundle.load('assets/fonts/Tajawal-Regular.ttf');
-    final boldData = await rootBundle.load('assets/fonts/Tajawal-Bold.ttf');
-    final regularFont = pw.Font.ttf(regularData);
-    final boldFont = pw.Font.ttf(boldData);
+    final fonts = await _loadPdfFonts(isRtl: isRtl, langCode: langCode);
+    final regularFont = fonts.regular;
+    final boldFont = fonts.bold;
 
     final pdf = pw.Document();
     final now = DateTime.now();
@@ -1991,7 +2035,7 @@ class PdfExportService {
         '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')} '
         '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
 
-    final textDirection = isRtl ? pw.TextDirection.rtl : pw.TextDirection.ltr;
+    final textDirection = _pdfDirection(isRtl: isRtl, langCode: langCode);
 
     pdf.addPage(
       pw.MultiPage(
@@ -2002,7 +2046,7 @@ class PdfExportService {
           theme: pw.ThemeData.withFont(base: regularFont, bold: boldFont),
         ),
         header: (context) => _buildHeader(isRtl: isRtl, dateStr: dateStr),
-        footer: (context) => _buildFooter(context: context, isRtl: isRtl),
+        footer: (context) => _buildFooter(context: context, isRtl: isRtl, langCode: langCode),
         build: (context) => [
           pw.SizedBox(height: 12),
           pw.Container(
@@ -2169,6 +2213,207 @@ class PdfExportService {
 
     final tempDir = await getTemporaryDirectory();
     final file = File('${tempDir.path}/DrFix_Forum_Discussion.pdf');
+    await file.writeAsBytes(pdfBytes);
+
+    await Share.shareXFiles(
+      [XFile(file.path, mimeType: 'application/pdf')],
+      subject: shareSubject,
+      text: shareText,
+      sharePositionOrigin: sharePositionOrigin,
+    );
+  }
+
+  /// يولّد ملخص الاستشارة الهندسية بصيغة PDF متضمناً الرقم المرجعي DRF-XXXX.
+  static Future<void> exportAndShareConsultationReport({
+    required Map<String, dynamic> consultation,
+    required bool isRtl,
+    String? langCode,
+    Rect? sharePositionOrigin,
+  }) async {
+    final fonts = await _loadPdfFonts(isRtl: isRtl, langCode: langCode);
+    final regularFont = fonts.regular;
+    final boldFont = fonts.bold;
+
+    final pdf = pw.Document();
+    final now = DateTime.now();
+    final dateStr =
+        '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')} '
+        '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+
+    final textDirection = _pdfDirection(isRtl: isRtl, langCode: langCode);
+
+    String safeVal(dynamic v) {
+      final s = _sanitizePdfText(_cleanMarkdownForPdf(v?.toString() ?? ''));
+      return s.isEmpty ? '-' : s;
+    }
+
+    final refCode = safeVal(consultation['refCode']);
+    final title = safeVal(consultation['title']);
+    final discipline = safeVal(consultation['discipline']);
+    final consultType = safeVal(consultation['consultationType']);
+    final status = safeVal(consultation['status'] ?? 'pending');
+    final createdAt = safeVal(consultation['createdAt']);
+    final description = safeVal(consultation['description']);
+    final responseNote = safeVal(consultation['responseNote'] ?? consultation['reply']);
+
+    pdf.addPage(
+      pw.MultiPage(
+        pageTheme: pw.PageTheme(
+          pageFormat: PdfPageFormat.a4,
+          margin: const pw.EdgeInsets.all(28),
+          textDirection: textDirection,
+          theme: pw.ThemeData.withFont(base: regularFont, bold: boldFont),
+        ),
+        header: (context) => _buildHeader(isRtl: isRtl, dateStr: dateStr),
+        footer: (context) => _buildFooter(context: context, isRtl: isRtl, langCode: langCode),
+        build: (context) => [
+          pw.SizedBox(height: 12),
+          pw.Container(
+            padding: const pw.EdgeInsets.all(14),
+            decoration: pw.BoxDecoration(
+              color: _cardBg,
+              borderRadius: pw.BorderRadius.circular(8),
+              border: pw.Border.all(color: _brandBlue, width: 1.2),
+            ),
+            child: pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+              children: [
+                pw.Row(
+                  mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                  children: [
+                    pw.Expanded(
+                      child: pw.Text(
+                        _sanitizePdfText(
+                          isRtl
+                              ? 'ملخص الاستشارة الهندسية - Dr. Fix'
+                              : 'Engineering Consultation Summary - Dr. Fix',
+                        ),
+                        style: const pw.TextStyle(
+                          fontSize: 14,
+                          fontWeight: pw.FontWeight.bold,
+                          color: _brandBlue,
+                        ),
+                      ),
+                    ),
+                    pw.Container(
+                      padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: pw.BoxDecoration(
+                        color: _brandBlue,
+                        borderRadius: pw.BorderRadius.circular(4),
+                      ),
+                      child: pw.Text(
+                        _sanitizePdfText(refCode),
+                        style: const pw.TextStyle(
+                          fontSize: 10,
+                          fontWeight: pw.FontWeight.bold,
+                          color: PdfColors.white,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                pw.SizedBox(height: 8),
+                pw.Text(
+                  title,
+                  style: const pw.TextStyle(
+                    fontSize: 13,
+                    fontWeight: pw.FontWeight.bold,
+                    color: _darkText,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          pw.SizedBox(height: 14),
+          _buildSectionTitle(
+            isRtl ? 'بيانات الطلب' : 'Consultation Details',
+          ),
+          pw.Table(
+            border: pw.TableBorder.all(color: _borderColor, width: 0.8),
+            columnWidths: {
+              0: const pw.FlexColumnWidth(1.2),
+              1: const pw.FlexColumnWidth(1.6),
+            },
+            children: [
+              _pdfKeyValRow(isRtl ? 'الرقم المرجعي' : 'Reference Code', refCode, boldValue: true),
+              _pdfKeyValRow(isRtl ? 'التخصص الهندسي' : 'Discipline', discipline),
+              _pdfKeyValRow(isRtl ? 'نوع الاستشارة' : 'Consultation Type', consultType),
+              _pdfKeyValRow(isRtl ? 'حالة الطلب' : 'Status', status),
+              _pdfKeyValRow(isRtl ? 'تاريخ الإرسال' : 'Submitted At', createdAt),
+            ],
+          ),
+          pw.SizedBox(height: 14),
+          _buildSectionTitle(
+            isRtl ? 'وصف المشكلة / الاستفسار' : 'Problem / Inquiry Description',
+          ),
+          pw.Container(
+            padding: const pw.EdgeInsets.all(10),
+            decoration: pw.BoxDecoration(
+              color: _cardBg,
+              borderRadius: pw.BorderRadius.circular(6),
+              border: pw.Border.all(color: _borderColor, width: 0.8),
+            ),
+            child: pw.Text(
+              description,
+              style: const pw.TextStyle(
+                fontSize: 10.5,
+                color: _darkText,
+                lineSpacing: 2.3,
+              ),
+            ),
+          ),
+          if (responseNote != '-') ...[
+            pw.SizedBox(height: 14),
+            _buildSectionTitle(
+              isRtl ? 'الرد / الملاحظات الهندسية' : 'Engineering Response / Notes',
+            ),
+            pw.Container(
+              padding: const pw.EdgeInsets.all(10),
+              decoration: pw.BoxDecoration(
+                color: _cardBg,
+                borderRadius: pw.BorderRadius.circular(6),
+                border: pw.Border.all(color: _borderColor, width: 0.8),
+              ),
+              child: pw.Text(
+                responseNote,
+                style: const pw.TextStyle(
+                  fontSize: 10.5,
+                  color: _darkText,
+                  lineSpacing: 2.3,
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+
+    final pdfBytes = await pdf.save();
+    final shareSubject = _sanitizePdfText(
+      isRtl
+          ? 'استشارة هندسية ($refCode) - Dr. Fix'
+          : 'Engineering Consultation ($refCode) - Dr. Fix',
+    );
+    final shareText = _sanitizePdfText('$refCode - $title');
+
+    if (kIsWeb) {
+      await Share.shareXFiles(
+        [
+          XFile.fromData(
+            pdfBytes,
+            mimeType: 'application/pdf',
+            name: 'DrFix_Consultation_$refCode.pdf',
+          ),
+        ],
+        subject: shareSubject,
+        text: shareText,
+        sharePositionOrigin: sharePositionOrigin,
+      );
+      return;
+    }
+
+    final tempDir = await getTemporaryDirectory();
+    final file = File('${tempDir.path}/DrFix_Consultation_$refCode.pdf');
     await file.writeAsBytes(pdfBytes);
 
     await Share.shareXFiles(

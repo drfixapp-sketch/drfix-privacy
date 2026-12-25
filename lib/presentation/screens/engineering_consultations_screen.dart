@@ -10,6 +10,8 @@ import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'package:dr_fix/core/localization/app_translations.dart';
+import 'package:dr_fix/data/services/pdf_export_service.dart';
 import 'package:dr_fix/main.dart';
 import 'package:dr_fix/presentation/providers/auth_provider.dart';
 import 'package:dr_fix/presentation/screens/forum_screen.dart';
@@ -17,7 +19,96 @@ import 'package:dr_fix/presentation/screens/home_screen.dart';
 import 'package:dr_fix/presentation/widgets/custom_drawer.dart';
 
 class EngineeringConsultationsScreen extends ConsumerStatefulWidget {
-  const EngineeringConsultationsScreen({Key? key}) : super(key: key);
+  final int initialTabIndex;
+  const EngineeringConsultationsScreen({Key? key, this.initialTabIndex = 0}) : super(key: key);
+
+  static String _resolveScope(String? uid) {
+    if (uid != null && uid.trim().isNotEmpty) {
+      if (uid.startsWith('GUEST_') || uid == 'GUEST_USER') return 'guest';
+      return uid.trim();
+    }
+    if (Firebase.apps.isNotEmpty) {
+      final current = fb_auth.FirebaseAuth.instance.currentUser?.uid;
+      if (current != null && current.trim().isNotEmpty) return current.trim();
+    }
+    return 'guest';
+  }
+
+  static String scopedConsultsKey(String? uid) =>
+      'dr_fix_local_consultations_v1_${_resolveScope(uid)}';
+
+  static Future<void> _migrateLegacyConsults(SharedPreferences prefs, String? uid) async {
+    final sKey = scopedConsultsKey(uid);
+    const legacyKey = 'dr_fix_local_consultations_v1';
+    if (!prefs.containsKey(sKey) && prefs.containsKey(legacyKey)) {
+      final legacy = prefs.getString(legacyKey);
+      if (legacy != null && legacy.trim().isNotEmpty) {
+        await prefs.setString(sKey, legacy);
+      }
+      await prefs.remove(legacyKey);
+    }
+  }
+
+  static Future<List<Map<String, dynamic>>> loadAllConsultations({String? uid}) async {
+    final List<Map<String, dynamic>> merged = [];
+    final Set<String> seenRefCodes = {};
+
+    // 1. جلب الاستشارات السحابية للمستخدم المسجل
+    final scope = _resolveScope(uid);
+    if (Firebase.apps.isNotEmpty &&
+        scope != 'guest' &&
+        fb_auth.FirebaseAuth.instance.currentUser != null) {
+      try {
+        final snap = await FirebaseFirestore.instance
+            .collection('engineering_consultations')
+            .where('userId', isEqualTo: scope)
+            .get()
+            .timeout(const Duration(seconds: 5));
+        for (final doc in snap.docs) {
+          final data = Map<String, dynamic>.from(doc.data());
+          final refCode = (data['refCode'] ?? doc.id).toString();
+          data['refCode'] = refCode;
+          data['source'] = 'cloud';
+          if (seenRefCodes.add(refCode)) {
+            merged.add(data);
+          }
+        }
+      } catch (_) {}
+    }
+
+    // 2. جلب النسخة المحلية المعزولة
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await _migrateLegacyConsults(prefs, uid);
+      final raw = prefs.getString(scopedConsultsKey(uid));
+      if (raw != null && raw.trim().isNotEmpty) {
+        final decoded = jsonDecode(raw) as List<dynamic>;
+        for (final item in decoded) {
+          final map = Map<String, dynamic>.from(item as Map);
+          final refCode = (map['refCode'] ?? '').toString();
+          map['source'] = map['source'] ?? 'local';
+          if (refCode.isEmpty || seenRefCodes.add(refCode)) {
+            merged.add(map);
+          }
+        }
+      }
+    } catch (_) {}
+
+    merged.sort((a, b) {
+      final aDate = DateTime.tryParse(a['createdAt']?.toString() ?? '') ?? DateTime(2000);
+      final bDate = DateTime.tryParse(b['createdAt']?.toString() ?? '') ?? DateTime(2000);
+      return bDate.compareTo(aDate);
+    });
+
+    return merged;
+  }
+
+  static Future<void> clearLocalConsultations({String? uid}) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(scopedConsultsKey(uid));
+    } catch (_) {}
+  }
 
   @override
   ConsumerState<EngineeringConsultationsScreen> createState() =>
@@ -63,10 +154,17 @@ class _EngineeringConsultationsScreenState
   bool _isSubmittingVolunteer = false;
   bool _volunteerSubmitted = false;
 
+  // ── Tab 3: Past Consultations ──────────────────────────────────
+  List<Map<String, dynamic>> _myConsultations = [];
+  bool _isLoadingConsultations = false;
+  bool _isExportingPdf = false;
+
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
+    final safeIdx = widget.initialTabIndex.clamp(0, 2);
+    _tabController = TabController(length: 3, vsync: this, initialIndex: safeIdx);
+    _loadMyConsultations();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final user = ref.read(authProvider).user;
       if (user != null && !user.isGuest) {
@@ -126,7 +224,7 @@ class _EngineeringConsultationsScreenState
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              isRtl ? 'تعذر اختيار الصورة' : 'Could not select photo',
+              _tr('تعذر اختيار الصورة', 'Could not select photo', 'تصویر منتخب نہیں ہو سکی', 'फ़ोटो नहीं चुना जा सका'),
             ),
           ),
         );
@@ -145,9 +243,12 @@ class _EngineeringConsultationsScreenState
         SnackBar(
           backgroundColor: const Color(0xFFD97706),
           content: Text(
-            isRtl
-                ? 'تم إرسال هذا الطلب بالفعل في هذه الجلسة.'
-                : 'This request was already submitted in this session.',
+            _tr(
+              'تم إرسال هذا الطلب بالفعل في هذه الجلسة.',
+              'This request was already submitted in this session.',
+              'یہ درخواست اس سیشن میں پہلے ہی جمع کی جا چکی ہے۔',
+              'यह अनुरोध इस सत्र में पहले ही सबमिट किया जा चुका है।',
+            ),
           ),
         ),
       );
@@ -175,6 +276,11 @@ class _EngineeringConsultationsScreenState
     };
 
     try {
+      final uid = user != null && !user.isGuest ? user.uid : null;
+      await _saveLocalBackup(
+        EngineeringConsultationsScreen.scopedConsultsKey(uid),
+        payload,
+      );
       if (_canWriteFirestore) {
         await FirebaseFirestore.instance
             .collection('engineering_consultations')
@@ -183,11 +289,10 @@ class _EngineeringConsultationsScreenState
           ...payload,
           'serverTimestamp': FieldValue.serverTimestamp(),
         });
-      } else {
-        await _saveLocalBackup(_localConsultsKey, payload);
       }
 
       if (!mounted) return;
+      _loadMyConsultations();
       setState(() {
         _lastSubmittedTitle = title;
         _confirmedRefCode = refCode;
@@ -199,8 +304,13 @@ class _EngineeringConsultationsScreenState
         _attachedImageB64 = null;
       });
     } catch (_) {
-      await _saveLocalBackup(_localConsultsKey, payload);
+      final uid = user != null && !user.isGuest ? user.uid : null;
+      await _saveLocalBackup(
+        EngineeringConsultationsScreen.scopedConsultsKey(uid),
+        payload,
+      );
       if (!mounted) return;
+      _loadMyConsultations();
       setState(() {
         _lastSubmittedTitle = title;
         _confirmedRefCode = refCode;
@@ -255,6 +365,56 @@ class _EngineeringConsultationsScreenState
     }
   }
 
+  Future<void> _loadMyConsultations() async {
+    if (!mounted) return;
+    setState(() => _isLoadingConsultations = true);
+    final user = ref.read(authProvider).user;
+    final uid = user != null && !user.isGuest ? user.uid : null;
+    final items = await EngineeringConsultationsScreen.loadAllConsultations(uid: uid);
+    if (!mounted) return;
+    setState(() {
+      _myConsultations = items;
+      _isLoadingConsultations = false;
+    });
+  }
+
+  Future<void> _exportConsultationPdf(
+    BuildContext btnCtx,
+    Map<String, dynamic> consult,
+    bool isRtl,
+  ) async {
+    if (_isExportingPdf) return;
+    setState(() => _isExportingPdf = true);
+    try {
+      final box = btnCtx.findRenderObject() as RenderBox?;
+      final origin = box != null ? box.localToGlobal(Offset.zero) & box.size : null;
+      await PdfExportService.exportAndShareConsultationReport(
+        consultation: consult,
+        isRtl: isRtl,
+        langCode: ref.read(localeProvider).languageCode,
+        sharePositionOrigin: origin,
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: Colors.red.shade700,
+            content: Text(
+              _tr(
+                'تعذر تصدير ملف PDF: $e',
+                'Failed to export PDF: $e',
+                'PDF فائل ایکسپورٹ ناکام رہی: $e',
+                'PDF फ़ाइल निर्यात विफल रही: $e',
+              ),
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isExportingPdf = false);
+    }
+  }
+
   Future<void> _saveLocalBackup(String key, Map<String, dynamic> item) async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -284,9 +444,12 @@ class _EngineeringConsultationsScreenState
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              isRtl
-                  ? 'يمكنك المراسلة مباشرة على info@drfix-app.com'
-                  : 'Please email us directly at info@drfix-app.com',
+              _tr(
+                'يمكنك المراسلة مباشرة على info@drfix-app.com',
+                'Please email us directly at info@drfix-app.com',
+                'آپ براہ راست info@drfix-app.com پر ای میل کر سکتے ہیں',
+                'आप सीधे info@drfix-app.com पर ईमेल कर सकते हैं',
+              ),
             ),
           ),
         );
@@ -296,9 +459,12 @@ class _EngineeringConsultationsScreenState
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              isRtl
-                  ? 'البريد الرسمي: info@drfix-app.com'
-                  : 'Official email: info@drfix-app.com',
+              _tr(
+                'البريد الرسمي: info@drfix-app.com',
+                'Official email: info@drfix-app.com',
+                'سرکاری ای میل: info@drfix-app.com',
+                'आधिकारिक ईमेल: info@drfix-app.com',
+              ),
             ),
           ),
         );
@@ -308,7 +474,9 @@ class _EngineeringConsultationsScreenState
 
   @override
   Widget build(BuildContext context) {
-    final bool isRtl = ref.watch(localeProvider).languageCode == 'ar';
+    final locale = ref.watch(localeProvider);
+    final String lang = locale.languageCode;
+    final bool isRtl = isRtlLocale(locale);
     final authState = ref.watch(authProvider);
     final bool isRegistered = authState.status == AuthStatus.authenticated &&
         authState.user != null &&
@@ -340,7 +508,13 @@ class _EngineeringConsultationsScreenState
               ),
               const SizedBox(width: 8),
               Text(
-                isRtl ? 'الاستشارات الهندسية' : 'Engineering Consultations',
+                AppTr.t(
+                  lang,
+                  ar: 'الاستشارات الهندسية',
+                  en: 'Engineering Consultations',
+                  ur: 'انجینئرنگ مشاورت',
+                  hi: 'इंजीनियरिंग परामर्श',
+                ),
                 style: const TextStyle(
                   fontSize: 15.5,
                   fontWeight: FontWeight.w800,
@@ -373,6 +547,11 @@ class _EngineeringConsultationsScreenState
                     ? 'انضم كمستشار متطوع'
                     : 'Volunteer as Consultant',
               ),
+              Tab(
+                text: isRtl
+                    ? 'استشاراتي السابقة'
+                    : 'My Consultations',
+              ),
             ],
           ),
         ),
@@ -390,6 +569,7 @@ class _EngineeringConsultationsScreenState
                     userId: authState.user?.uid,
                   ),
                   _buildVolunteerTab(isRtl),
+                  _buildMyConsultationsTab(isRtl),
                 ],
               ),
             ),
@@ -469,9 +649,12 @@ class _EngineeringConsultationsScreenState
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        isRtl
-                            ? 'استشارات هندسية مجانية 100%'
-                            : '100% Free Engineering Consultations',
+                        _tr(
+                          'استشارات هندسية مجانية 100%',
+                          '100% Free Engineering Consultations',
+                          '100% مفت انجینئرنگ مشاورت',
+                          '100% मुफ़्त इंजीनियरिंग परामर्श',
+                        ),
                         style: const TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.bold,
@@ -483,9 +666,12 @@ class _EngineeringConsultationsScreenState
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  isRtl
-                      ? 'يقدمها نخبة من المهندسين والخبراء المتطوعين لخدمة المجتمع الهندسي. تنويه: الردود تمثل رأياً فنياً استرشادياً فقط ولا تغني عن المعاينة المعتمدة.'
-                      : 'Provided by volunteer engineers and domain experts. Disclaimer: Advice is advisory only and does not replace certified on-site inspection.',
+                  _tr(
+                    'يقدمها نخبة من المهندسين والخبراء المتطوعين لخدمة المجتمع الهندسي. تنويه: الردود تمثل رأياً فنياً استرشادياً فقط ولا تغني عن المعاينة المعتمدة.',
+                    'Provided by volunteer engineers and domain experts. Disclaimer: Advice is advisory only and does not replace certified on-site inspection.',
+                    'رضاکار انجینئرز اور ماہرین کی طرف سے فراہم کردہ۔ انتباہ: مشورہ صرف رہنمائی کے لیے ہے اور مستند معائنے کا متبادل نہیں۔',
+                    'स्वयंसेवी इंजीनियरों और विशेषज्ञों द्वारा प्रदान किया गया। अस्वीकरण: सलाह केवल मार्गदर्शन के लिए है और प्रमाणित निरीक्षण का विकल्प नहीं है।',
+                  ),
                   style: TextStyle(
                     fontSize: 11.5,
                     color: Colors.white.withValues(alpha: 0.94),
@@ -509,9 +695,12 @@ class _EngineeringConsultationsScreenState
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    isRtl
-                        ? 'تم استلام طلبك بنجاح! الرقم المرجعي: $_confirmedRefCode'
-                        : 'Request received! Reference: $_confirmedRefCode',
+                    _tr(
+                      'تم استلام طلبك بنجاح! الرقم المرجعي: $_confirmedRefCode',
+                      'Request received! Reference: $_confirmedRefCode',
+                      'آپ کی درخواست موصول ہو گئی! حوالہ نمبر: $_confirmedRefCode',
+                      'आपका अनुरोध प्राप्त हुआ! संदर्भ संख्या: $_confirmedRefCode',
+                    ),
                     style: const TextStyle(
                       fontSize: 13.5,
                       fontWeight: FontWeight.bold,
@@ -532,9 +721,12 @@ class _EngineeringConsultationsScreenState
                     ),
                     icon: const Icon(Icons.mail_outline_rounded, size: 17),
                     label: Text(
-                      isRtl
-                          ? 'إرسال نسخة عبر البريد إلى info@drfix-app.com'
-                          : 'Send Email Copy to info@drfix-app.com',
+                      _tr(
+                        'إرسال نسخة عبر البريد إلى info@drfix-app.com',
+                        'Send Email Copy to info@drfix-app.com',
+                        'info@drfix-app.com پر ای میل کاپی بھیجیں',
+                        'info@drfix-app.com पर ईमेल प्रति भेजें',
+                      ),
                       style: const TextStyle(
                           fontSize: 12, fontWeight: FontWeight.bold),
                     ),
@@ -547,9 +739,12 @@ class _EngineeringConsultationsScreenState
           const SizedBox(height: 14),
           _ShellCard(
             icon: Icons.edit_note_rounded,
-            title: isRtl
-                ? 'نموذج طلب استشارة هندسية'
-                : 'Free Consultation Request Form',
+            title: _tr(
+              'نموذج طلب استشارة هندسية',
+              'Free Consultation Request Form',
+              'مفت انجینئرنگ مشاورت کی درخواست کا فارم',
+              'मुफ़्त इंजीनियरिंग परामर्श अनुरोध फ़ॉर्म',
+            ),
             child: Form(
               key: _consultFormKey,
               child: Column(
@@ -558,7 +753,7 @@ class _EngineeringConsultationsScreenState
                   DropdownButtonFormField<String>(
                     value: _selectedDiscipline,
                     decoration: _inputDecoration(
-                        isRtl ? 'التخصص الهندسي الرئيسي' : 'Main Discipline'),
+                        _tr('التخصص الهندسي الرئيسي', 'Main Discipline', 'بنیادی انجینئرنگ شعبہ', 'मुख्य इंजीनियरिंग क्षेत्र')),
                     items: disciplines.entries
                         .map((e) =>
                             DropdownMenuItem(value: e.key, child: Text(e.value)))
@@ -571,7 +766,7 @@ class _EngineeringConsultationsScreenState
                   DropdownButtonFormField<String>(
                     value: _selectedConsultType,
                     decoration: _inputDecoration(
-                        isRtl ? 'نوع الاستشارة' : 'Consultation Type'),
+                        _tr('نوع الاستشارة', 'Consultation Type', 'مشاورت کی قسم', 'परामर्श प्रकार')),
                     items: consultTypes.entries
                         .map((e) =>
                             DropdownMenuItem(value: e.key, child: Text(e.value)))
@@ -584,9 +779,9 @@ class _EngineeringConsultationsScreenState
                   TextFormField(
                     controller: _titleCtrl,
                     decoration: _inputDecoration(
-                        isRtl ? 'عنوان الاستشارة' : 'Consultation Title'),
+                        _tr('عنوان الاستشارة', 'Consultation Title', 'مشاورت کا عنوان', 'परामर्श शीर्षक')),
                     validator: (v) => (v == null || v.trim().isEmpty)
-                        ? (isRtl ? 'مطلوب إدخال العنوان' : 'Title is required')
+                        ? _tr('مطلوب إدخال العنوان', 'Title is required', 'عنوان درکار ہے', 'शीर्षक आवश्यक है')
                         : null,
                   ),
                   const SizedBox(height: 10),
@@ -594,11 +789,14 @@ class _EngineeringConsultationsScreenState
                     controller: _descCtrl,
                     maxLines: 4,
                     decoration: _inputDecoration(
-                        isRtl ? 'وصف المشكلة أو السؤال الهندسي' : 'Problem Description'),
+                        _tr('وصف المشكلة أو السؤال الهندسي', 'Problem Description', 'مسئلے یا سوال کی تفصیل', 'समस्या का विवरण')),
                     validator: (v) => (v == null || v.trim().length < 8)
-                        ? (isRtl
-                            ? 'يرجى كتابة وصف واضح'
-                            : 'Please enter a clear description')
+                        ? _tr(
+                            'يرجى كتابة وصف واضح',
+                            'Please enter a clear description',
+                            'براہ کرم واضح تفصیل درج کریں',
+                            'कृपया स्पष्ट विवरण दर्ज करें',
+                          )
                         : null,
                   ),
                   const SizedBox(height: 10),
@@ -609,9 +807,9 @@ class _EngineeringConsultationsScreenState
                           controller: _emailCtrl,
                           keyboardType: TextInputType.emailAddress,
                           decoration: _inputDecoration(
-                              isRtl ? 'البريد الإلكتروني' : 'Email Address'),
+                              _tr('البريد الإلكتروني', 'Email Address', 'ای میل پتہ', 'ईमेल पता')),
                           validator: (v) => (v == null || !v.contains('@'))
-                              ? (isRtl ? 'بريد غير صالح' : 'Valid email required')
+                              ? _tr('بريد غير صالح', 'Valid email required', 'درست ای میل درکار ہے', 'मान्य ईमेल आवश्यक है')
                               : null,
                         ),
                       ),
@@ -619,9 +817,11 @@ class _EngineeringConsultationsScreenState
                       Expanded(
                         child: TextFormField(
                           controller: _altContactCtrl,
-                          decoration: _inputDecoration(isRtl
-                              ? 'تواصل اختياري (واتساب/هاتف)'
-                              : 'Optional Contact'),
+                          decoration: _inputDecoration(_tr(
+                              'تواصل اختياري (واتساب/هاتف)',
+                              'Optional Contact',
+                              'اختیاری رابطہ (واٹس ایپ/فون)',
+                              'वैकल्पिक संपर्क (व्हाट्सएप/फ़ोन)')),
                         ),
                       ),
                     ],
@@ -640,12 +840,18 @@ class _EngineeringConsultationsScreenState
                     ),
                     label: Text(
                       _attachedImageB64 != null
-                          ? (isRtl
-                              ? 'تم إرفاق صورة مضغوطة (اضغط للتغيير)'
-                              : 'Compressed Photo Attached (Tap to change)')
-                          : (isRtl
-                              ? 'إرفاق صورة واحدة مضغوطة (اختياري)'
-                              : 'Attach 1 Compressed Photo (Optional)'),
+                          ? _tr(
+                              'تم إرفاق صورة مضغوطة (اضغط للتغيير)',
+                              'Compressed Photo Attached (Tap to change)',
+                              'کمپریسڈ تصویر منسلک ہے (تبدیل کرنے کے لیے ٹیپ کریں)',
+                              'संपीड़ित फ़ोटो संलग्न (बदलने के लिए टैप करें)',
+                            )
+                          : _tr(
+                              'إرفاق صورة واحدة مضغوطة (اختياري)',
+                              'Attach 1 Compressed Photo (Optional)',
+                              '1 کمپریسڈ تصویر منسلک کریں (اختیاری)',
+                              '1 संपीड़ित फ़ोटो संलग्न करें (वैकल्पिक)',
+                            ),
                       style: const TextStyle(fontSize: 12),
                     ),
                   ),
@@ -657,9 +863,12 @@ class _EngineeringConsultationsScreenState
                     onChanged: (v) =>
                         setState(() => _allowPublishSummary = v ?? true),
                     title: Text(
-                      isRtl
-                          ? 'أوافق على نشر ملخص الاستشارة مستقبلاً بدون بيانات شخصية لتعم الفائدة'
-                          : 'I agree to publish an anonymized summary later to help others',
+                      _tr(
+                        'أوافق على نشر ملخص الاستشارة مستقبلاً بدون بيانات شخصية لتعم الفائدة',
+                        'I agree to publish an anonymized summary later to help others',
+                        'میں دوسروں کی مدد کے لیے ذاتی معلومات کے بغیر خلاصہ شائع کرنے سے اتفاق کرتا ہوں',
+                        'मैं दूसरों की मदद के लिए बिना व्यक्तिगत डेटा के सारांश प्रकाशित करने के लिए सहमत हूँ',
+                      ),
                       style: const TextStyle(
                           fontSize: 11.5, color: Color(0xFF475569)),
                     ),
@@ -687,7 +896,12 @@ class _EngineeringConsultationsScreenState
                             )
                           : const Icon(Icons.send_rounded, size: 18),
                       label: Text(
-                        isRtl ? 'إرسال طلب الاستشارة' : 'Submit Consultation Request',
+                        _tr(
+                          'إرسال طلب الاستشارة',
+                          'Submit Consultation Request',
+                          'مشاورت کی درخواست جمع کروائیں',
+                          'परामर्श अनुरोध सबमिट करें',
+                        ),
                         style: const TextStyle(
                             fontSize: 13.5, fontWeight: FontWeight.bold),
                       ),
@@ -710,9 +924,12 @@ class _EngineeringConsultationsScreenState
             onPressed: () => _showInstantAlternativesDialog(isRtl),
             icon: const Icon(Icons.flash_on_rounded, size: 18),
             label: Text(
-              isRtl
-                  ? 'الحصول على حل فوري عبر المساعد الذكي أو المنتدى'
-                  : 'Get Instant Help via Smart AI or Forum',
+              _tr(
+                'الحصول على حل فوري عبر المساعد الذكي أو المنتدى',
+                'Get Instant Help via Smart AI or Forum',
+                'سمارٹ AI یا فورم کے ذریعے فوری حل حاصل کریں',
+                'स्मार्ट AI या फ़ोरम के माध्यम से तुरंत सहायता प्राप्त करें',
+              ),
               style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
             ),
           ),
@@ -741,7 +958,12 @@ class _EngineeringConsultationsScreenState
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                isRtl ? 'خيارات الحل الفوري' : 'Instant Solution Options',
+                _tr(
+                  'خيارات الحل الفوري',
+                  'Instant Solution Options',
+                  'فوری حل کے اختیارات',
+                  'तत्काल समाधान विकल्प',
+                ),
                 style: const TextStyle(
                     fontSize: 15, fontWeight: FontWeight.bold, color: _brandBlue),
               ),
@@ -759,9 +981,12 @@ class _EngineeringConsultationsScreenState
                   );
                 },
                 icon: const Icon(Icons.auto_awesome_rounded, size: 18),
-                label: Text(isRtl
-                    ? 'التشخيص الفوري بالذكاء الاصطناعي'
-                    : 'Instant AI Diagnostics'),
+                label: Text(_tr(
+                  'التشخيص الفوري بالذكاء الاصطناعي',
+                  'Instant AI Diagnostics',
+                  'فوری AI تشخیص',
+                  'तत्काल AI निदान',
+                )),
               ),
               const SizedBox(height: 8),
               OutlinedButton.icon(
@@ -773,9 +998,12 @@ class _EngineeringConsultationsScreenState
                   );
                 },
                 icon: const Icon(Icons.forum_rounded, size: 18),
-                label: Text(isRtl
-                    ? 'اسأل مجتمع المهندسين الآن'
-                    : 'Ask the Engineering Forum'),
+                label: Text(_tr(
+                  'اسأل مجتمع المهندسين الآن',
+                  'Ask the Engineering Forum',
+                  'ابھی انجینئرنگ فورم سے پوچھیں',
+                  'अभी इंजीनियरिंग फ़ोरम से पूछें',
+                )),
               ),
             ],
           ),
@@ -784,12 +1012,17 @@ class _EngineeringConsultationsScreenState
     );
   }
 
+  String get _lang => ref.read(localeProvider).languageCode;
+
+  String _tr(String ar, String en, String ur, String hi) =>
+      AppTr.t(_lang, ar: ar, en: en, ur: ur, hi: hi);
+
   Widget _buildMyPreviousConsultations(String userId, bool isRtl) {
     if (Firebase.apps.isEmpty) return const SizedBox.shrink();
 
     return _ShellCard(
       icon: Icons.history_rounded,
-      title: isRtl ? 'طلباتي السابقة' : 'My Previous Requests',
+      title: _tr('طلباتي السابقة', 'My Previous Requests', 'میری پچھلی درخواستیں', 'मेरे पिछले अनुरोध'),
       child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
         stream: FirebaseFirestore.instance
             .collection('engineering_consultations')
@@ -807,9 +1040,12 @@ class _EngineeringConsultationsScreenState
           final docs = snap.data?.docs ?? [];
           if (docs.isEmpty) {
             return Text(
-              isRtl
-                  ? 'لا توجد طلبات استشارة مسجلة لحسابك حتى الآن.'
-                  : 'No consultation requests recorded for your account yet.',
+              _tr(
+                'لا توجد طلبات استشارة مسجلة لحسابك حتى الآن.',
+                'No consultation requests recorded for your account yet.',
+                'آپ کے اکاؤنٹ کے لیے ابھی تک کوئی مشاورت کی درخواست درج نہیں ہے۔',
+                'आपके खाते के लिए अभी तक कोई परामर्श अनुरोध दर्ज नहीं है।',
+              ),
               style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
             );
           }
@@ -901,9 +1137,12 @@ class _EngineeringConsultationsScreenState
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  isRtl
-                      ? 'ساهم بخبرتك الهندسية في مساعدة الآخرين'
-                      : 'Share Your Engineering Expertise',
+                  _tr(
+                    'ساهم بخبرتك الهندسية في مساعدة الآخرين',
+                    'Share Your Engineering Expertise',
+                    'دوسروں کی مدد کے لیے اپنی انجینئرنگ مہارت شیئر کریں',
+                    'दूसरों की मदद के लिए अपनी इंजीनियरिंग विशेषज्ञता साझा करें',
+                  ),
                   style: const TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.bold,
@@ -912,9 +1151,12 @@ class _EngineeringConsultationsScreenState
                 ),
                 const SizedBox(height: 5),
                 Text(
-                  isRtl
-                      ? 'انضم إلى شبكة مستشاري Dr. Fix المتطوعين وشارك في الإجابة عن الاستفسارات التخصصية وقت تفرغك.'
-                      : 'Join Dr. Fix volunteer consultants network and answer specialized queries at your own flexible schedule.',
+                  _tr(
+                    'انضم إلى شبكة مستشاري Dr. Fix المتطوعين وشارك في الإجابة عن الاستفسارات التخصصية وقت تفرغك.',
+                    'Join Dr. Fix volunteer consultants network and answer specialized queries at your own flexible schedule.',
+                    'Dr. Fix کے رضاکار مشیروں کے نیٹ ورک میں شامل ہوں اور اپنے فارغ وقت میں تخصصی سوالات کے جوابات دیں۔',
+                    'Dr. Fix स्वयंसेवी सलाहकार नेटवर्क से जुड़ें और अपने सुविधाजनक समय पर विशेषज्ञ प्रश्नों के उत्तर दें।',
+                  ),
                   style: TextStyle(
                     fontSize: 11.5,
                     color: Colors.white.withValues(alpha: 0.94),
@@ -937,9 +1179,12 @@ class _EngineeringConsultationsScreenState
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    isRtl
-                        ? 'تم تسجيل طلب انضمامك بنجاح للمراجعة والاعتماد!'
-                        : 'Your volunteer application was submitted for review!',
+                    _tr(
+                      'تم تسجيل طلب انضمامك بنجاح للمراجعة والاعتماد!',
+                      'Your volunteer application was submitted for review!',
+                      'آپ کی رضاکارانہ درخواست جائزے کے لیے جمع کر دی گئی ہے!',
+                      'आपका स्वयंसेवक आवेदन समीक्षा के लिए सबमिट हो गया है!',
+                    ),
                     style: const TextStyle(
                       fontSize: 13.5,
                       fontWeight: FontWeight.bold,
@@ -950,17 +1195,23 @@ class _EngineeringConsultationsScreenState
                   OutlinedButton.icon(
                     onPressed: () => _launchEmail(
                       isRtl: isRtl,
-                      subject: isRtl
-                          ? 'طلب انضمام مستشار متطوع - ${_volNameCtrl.text.trim()}'
-                          : 'Volunteer Consultant Application - ${_volNameCtrl.text.trim()}',
+                      subject: _tr(
+                        'طلب انضمام مستشار متطوع - ${_volNameCtrl.text.trim()}',
+                        'Volunteer Consultant Application - ${_volNameCtrl.text.trim()}',
+                        'رضاکار مشیر کی درخواست - ${_volNameCtrl.text.trim()}',
+                        'स्वयंसेवी सलाहकार आवेदन - ${_volNameCtrl.text.trim()}',
+                      ),
                       body:
                           'Name: ${_volNameCtrl.text.trim()}\nSpecialty: ${_volSpecialtyCtrl.text.trim()}\nExperience: ${_volExpCtrl.text.trim()}\nLanguages: ${_volLangsCtrl.text.trim()}\nAvailability: $_volAvailability\n\nBio:\n${_volBioCtrl.text.trim()}',
                     ),
                     icon: const Icon(Icons.mail_outline_rounded, size: 17),
                     label: Text(
-                      isRtl
-                          ? 'إرسال إشعار بريدي إلى info@drfix-app.com'
-                          : 'Send Notification Email to info@drfix-app.com',
+                      _tr(
+                        'إرسال إشعار بريدي إلى info@drfix-app.com',
+                        'Send Notification Email to info@drfix-app.com',
+                        'info@drfix-app.com پر اطلاعی ای میل بھیجیں',
+                        'info@drfix-app.com पर सूचना ईमेल भेजें',
+                      ),
                       style: const TextStyle(fontSize: 12),
                     ),
                   ),
@@ -971,9 +1222,12 @@ class _EngineeringConsultationsScreenState
           const SizedBox(height: 14),
           _ShellCard(
             icon: Icons.badge_rounded,
-            title: isRtl
-                ? 'نموذج تسجيل مستشار متطوع'
-                : 'Volunteer Consultant Registration',
+            title: _tr(
+              'نموذج تسجيل مستشار متطوع',
+              'Volunteer Consultant Registration',
+              'رضاکار مشیر کی رجسٹریشن',
+              'स्वयंसेवी सलाहकार पंजीकरण',
+            ),
             child: Form(
               key: _volunteerFormKey,
               child: Column(
@@ -981,20 +1235,22 @@ class _EngineeringConsultationsScreenState
                 children: [
                   TextFormField(
                     controller: _volNameCtrl,
-                    decoration:
-                        _inputDecoration(isRtl ? '1. الاسم الكامل' : '1. Full Name'),
+                    decoration: _inputDecoration(
+                        _tr('1. الاسم الكامل', '1. Full Name', '1. پورا نام', '1. पूरा नाम')),
                     validator: (v) => (v == null || v.trim().isEmpty)
-                        ? (isRtl ? 'الاسم مطلوب' : 'Name required')
+                        ? _tr('الاسم مطلوب', 'Name required', 'نام درکار ہے', 'नाम आवश्यक है')
                         : null,
                   ),
                   const SizedBox(height: 10),
                   TextFormField(
                     controller: _volSpecialtyCtrl,
-                    decoration: _inputDecoration(isRtl
-                        ? '2. التخصص الرئيسي والدقيق'
-                        : '2. Main & Sub-Specialty'),
+                    decoration: _inputDecoration(_tr(
+                        '2. التخصص الرئيسي والدقيق',
+                        '2. Main & Sub-Specialty',
+                        '2. بنیادی اور ذیلی مہارت',
+                        '2. मुख्य और उप-विशेषज्ञता')),
                     validator: (v) => (v == null || v.trim().isEmpty)
-                        ? (isRtl ? 'التخصص مطلوب' : 'Specialty required')
+                        ? _tr('التخصص مطلوب', 'Specialty required', 'مہارت درکار ہے', 'विशेषज्ञता आवश्यक है')
                         : null,
                   ),
                   const SizedBox(height: 10),
@@ -1004,11 +1260,13 @@ class _EngineeringConsultationsScreenState
                         child: TextFormField(
                           controller: _volExpCtrl,
                           keyboardType: TextInputType.number,
-                          decoration: _inputDecoration(isRtl
-                              ? '3. سنوات الخبرة'
-                              : '3. Years of Exp.'),
+                          decoration: _inputDecoration(_tr(
+                              '3. سنوات الخبرة',
+                              '3. Years of Exp.',
+                              '3. تجربے کے سال',
+                              '3. अनुभव के वर्ष')),
                           validator: (v) => (v == null || v.trim().isEmpty)
-                              ? (isRtl ? 'مطلوب' : 'Required')
+                              ? _tr('مطلوب', 'Required', 'درکار ہے', 'आवश्यक')
                               : null,
                         ),
                       ),
@@ -1019,9 +1277,9 @@ class _EngineeringConsultationsScreenState
                           controller: _volEmailCtrl,
                           keyboardType: TextInputType.emailAddress,
                           decoration: _inputDecoration(
-                              isRtl ? '4. البريد الإلكتروني' : '4. Email'),
+                              _tr('4. البريد الإلكتروني', '4. Email', '4. ای میل', '4. ईमेल')),
                           validator: (v) => (v == null || !v.contains('@'))
-                              ? (isRtl ? 'بريد غير صالح' : 'Valid email')
+                              ? _tr('بريد غير صالح', 'Valid email', 'درست ای میل', 'मान्य ईमेल')
                               : null,
                         ),
                       ),
@@ -1030,41 +1288,45 @@ class _EngineeringConsultationsScreenState
                   const SizedBox(height: 10),
                   TextFormField(
                     controller: _volLangsCtrl,
-                    decoration: _inputDecoration(isRtl
-                        ? '5. اللغات المتقنة (مثال: العربية، الإنجليزية)'
-                        : '5. Languages (e.g. Arabic, English)'),
+                    decoration: _inputDecoration(_tr(
+                        '5. اللغات المتقنة (مثال: العربية، الإنجليزية)',
+                        '5. Languages (e.g. Arabic, English)',
+                        '5. زبانیں (مثلاً اردو، انگریزی)',
+                        '5. भाषाएँ (जैसे हिंदी, अंग्रेज़ी)')),
                     validator: (v) => (v == null || v.trim().isEmpty)
-                        ? (isRtl ? 'مطلوب' : 'Required')
+                        ? _tr('مطلوب', 'Required', 'درکار ہے', 'आवश्यक')
                         : null,
                   ),
                   const SizedBox(height: 10),
                   TextFormField(
                     controller: _volBioCtrl,
                     maxLines: 3,
-                    decoration: _inputDecoration(isRtl
-                        ? '6. نبذة مختصرة عن خبراتك'
-                        : '6. Brief Bio & Experience'),
+                    decoration: _inputDecoration(_tr(
+                        '6. نبذة مختصرة عن خبراتك',
+                        '6. Brief Bio & Experience',
+                        '6. مختصر تعارف اور تجربہ',
+                        '6. संक्षिप्त परिचय और अनुभव')),
                     validator: (v) => (v == null || v.trim().isEmpty)
-                        ? (isRtl ? 'مطلوب' : 'Required')
+                        ? _tr('مطلوب', 'Required', 'درکار ہے', 'आवश्यक')
                         : null,
                   ),
                   const SizedBox(height: 10),
                   DropdownButtonFormField<String>(
                     value: _volAvailability,
                     decoration: _inputDecoration(
-                        isRtl ? 'مرونة الوقت المتاح' : 'Availability'),
+                        _tr('مرونة الوقت المتاح', 'Availability', 'دستیابی', 'उपलब्धता')),
                     items: [
                       DropdownMenuItem(
                         value: 'when_free',
-                        child: Text(isRtl ? 'عند التفرغ' : 'When Available'),
+                        child: Text(_tr('عند التفرغ', 'When Available', 'فارغ وقت میں', 'उपलब्ध होने पर')),
                       ),
                       DropdownMenuItem(
                         value: 'weekly',
-                        child: Text(isRtl ? 'أسبوعياً' : 'Weekly'),
+                        child: Text(_tr('أسبوعياً', 'Weekly', 'ہفتہ وار', 'साप्ताहिक')),
                       ),
                       DropdownMenuItem(
                         value: 'monthly',
-                        child: Text(isRtl ? 'شهرياً' : 'Monthly'),
+                        child: Text(_tr('شهرياً', 'Monthly', 'ماہانہ', 'मासिक')),
                       ),
                     ],
                     onChanged: (v) {
@@ -1094,7 +1356,7 @@ class _EngineeringConsultationsScreenState
                             )
                           : const Icon(Icons.how_to_reg_rounded, size: 18),
                       label: Text(
-                        isRtl ? 'تقديم طلب التطوع' : 'Submit Volunteer Application',
+                        _tr('تقديم طلب التطوع', 'Submit Volunteer Application', 'رضاکارانہ درخواست جمع کروائیں', 'स्वयंसेवक आवेदन सबमिट करें'),
                         style: const TextStyle(
                             fontSize: 13.5, fontWeight: FontWeight.bold),
                       ),
@@ -1165,9 +1427,12 @@ class _EngineeringConsultationsScreenState
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      isRtl
-                          ? 'الخبرة: $exp سنوات • اللغات: $langs'
-                          : 'Experience: $exp yrs • Languages: $langs',
+                      _tr(
+                        'الخبرة: $exp سنوات • اللغات: $langs',
+                        'Experience: $exp yrs • Languages: $langs',
+                        'تجربہ: $exp سال • زبانیں: $langs',
+                        'अनुभव: $exp वर्ष • भाषाएँ: $langs',
+                      ),
                       style: const TextStyle(
                           fontSize: 11, color: Color(0xFF64748B)),
                     ),
@@ -1178,6 +1443,205 @@ class _EngineeringConsultationsScreenState
           ),
         );
       },
+    );
+  }
+
+  Widget _buildMyConsultationsTab(bool isRtl) {
+    if (_isLoadingConsultations) {
+      return const Center(child: CircularProgressIndicator(color: _brandBlue));
+    }
+    if (_myConsultations.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.mark_chat_read_outlined, size: 48, color: Colors.blueGrey.shade300),
+              const SizedBox(height: 12),
+              Text(
+                _tr('لا توجد استشارات مسجلة بعد', 'No consultations recorded yet', 'ابھی تک کوئی مشاورت درج نہیں ہوئی', 'अभी तक कोई परामर्श दर्ज नहीं है'),
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Color(0xFF1E293B)),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                _tr(
+                  'أي استشارة ترسلها سيتم حفظها هنا مع رقمها المرجعي لإعادة المتابعة أو التصدير PDF.',
+                  'Any consultation you submit will appear here with its reference code for tracking or PDF export.',
+                  'آپ جو بھی مشاورت بھیجیں گے وہ ٹریکنگ یا PDF ایکسپورٹ کے لیے اپنے حوالہ کوڈ کے ساتھ یہاں محفوظ ہوگی۔',
+                  'आप जो भी परामर्श सबमिट करेंगे वह ट्रैकिंग या PDF निर्यात के लिए संदर्भ कोड के साथ यहाँ दिखाई देगा।',
+                ),
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return RefreshIndicator(
+      color: _brandBlue,
+      onRefresh: _loadMyConsultations,
+      child: ListView.builder(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+        itemCount: _myConsultations.length,
+        itemBuilder: (ctx, idx) {
+          final item = _myConsultations[idx];
+          final refCode = (item['refCode'] ?? 'DRF-0000').toString();
+          final title = (item['title'] ?? '').toString();
+          final desc = (item['description'] ?? '').toString();
+          final responseNote = (item['responseNote'] ?? item['reply'] ?? '').toString().trim();
+          final status = (item['status'] ?? 'pending').toString();
+          final isClosed = status.toLowerCase() == 'answered' || status.toLowerCase() == 'closed';
+          final rawDate = (item['createdAt'] ?? '').toString();
+          final dateDisplay = rawDate.length >= 16 ? rawDate.substring(0, 16).replaceFirst('T', ' ') : rawDate;
+          final lang = ref.read(localeProvider).languageCode;
+
+          return Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFE2E8F0)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: _brandBlue.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        refCode,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          color: _brandBlue,
+                        ),
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: isClosed
+                            ? const Color(0xFF059669).withValues(alpha: 0.1)
+                            : const Color(0xFFD97706).withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        isClosed
+                            ? _tr('تم الرد / مغلق', 'Answered', 'جواب دیا گیا / بند', 'उत्तर दिया गया')
+                            : _tr('قيد المراجعة', 'Pending', 'زیرِ جائزہ', 'समीक्षाधीन'),
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.bold,
+                          color: isClosed ? const Color(0xFF059669) : const Color(0xFFD97706),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFF1E293B),
+                  ),
+                ),
+                if (desc.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    desc,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 11.5, color: Color(0xFF64748B)),
+                  ),
+                ],
+                if (responseNote.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF0FDF4),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: const Color(0xFFBBF7D0)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const Icon(Icons.engineering_rounded, size: 14, color: Color(0xFF059669)),
+                            const SizedBox(width: 6),
+                            Text(
+                              AppTr.t(
+                                lang,
+                                ar: 'الرد الهندسي:',
+                                en: 'Engineering Response:',
+                                ur: 'انجینئرنگ جواب:',
+                                hi: 'इंजीनियरिंग उत्तर:',
+                              ),
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                                color: Color(0xFF047857),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          responseNote,
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            color: Color(0xFF1E293B),
+                            height: 1.4,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 10),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      dateDisplay,
+                      style: const TextStyle(fontSize: 10.5, color: Color(0xFF94A3B8)),
+                    ),
+                    Builder(
+                      builder: (btnCtx) => TextButton.icon(
+                        onPressed: _isExportingPdf
+                            ? null
+                            : () => _exportConsultationPdf(btnCtx, item, isRtl),
+                        icon: const Icon(Icons.picture_as_pdf_rounded, size: 16, color: _brandBlue),
+                        label: Text(
+                          _tr('تصدير PDF', 'Export PDF', 'PDF ایکسپورٹ', 'PDF निर्यात'),
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.bold,
+                            color: _brandBlue,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          );
+        },
+      ),
     );
   }
 

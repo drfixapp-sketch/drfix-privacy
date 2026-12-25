@@ -4,7 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:dr_fix/core/localization/app_translations.dart';
 import 'package:dr_fix/data/models/diagnostic_report_model.dart';
+import 'package:dr_fix/data/models/motor_rewinding_card_model.dart';
+import 'package:dr_fix/data/services/motor_rewinding_storage_service.dart';
 import 'package:dr_fix/data/services/pdf_export_service.dart';
 import 'package:dr_fix/main.dart';
 import 'package:dr_fix/presentation/providers/auth_provider.dart';
@@ -14,7 +17,8 @@ import 'package:dr_fix/presentation/widgets/contextual_diagnostic_chat_sheet.dar
 import 'package:dr_fix/presentation/widgets/custom_drawer.dart';
 
 class MotorRewindingScreen extends ConsumerStatefulWidget {
-  const MotorRewindingScreen({Key? key}) : super(key: key);
+  final String? initialCardId;
+  const MotorRewindingScreen({Key? key, this.initialCardId}) : super(key: key);
 
   @override
   ConsumerState<MotorRewindingScreen> createState() =>
@@ -44,6 +48,9 @@ class _MotorRewindingScreenState extends ConsumerState<MotorRewindingScreen>
   final _pfCtrl = TextEditingController(text: '0.85');
 
   // ── نموذج بطاقة بيانات اللف (Tab 2) ─────────────────────────────
+  List<MotorRewindingCardModel> _savedCards = [];
+  String? _activeCardId;
+  final _cardTitleCtrl = TextEditingController();
   final _cardPowerCtrl = TextEditingController();
   final _cardVoltageCtrl = TextEditingController(text: '380V');
   final _cardFreqCtrl = TextEditingController(text: '50Hz');
@@ -62,6 +69,128 @@ class _MotorRewindingScreenState extends ConsumerState<MotorRewindingScreen>
   void initState() {
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
+    _loadSavedCards();
+  }
+
+  Future<void> _loadSavedCards() async {
+    final cards = await MotorRewindingStorageService.loadCards();
+    if (!mounted) return;
+    MotorRewindingCardModel? target;
+    if (widget.initialCardId != null && cards.isNotEmpty) {
+      target = cards.firstWhere(
+        (c) => c.id == widget.initialCardId,
+        orElse: () => cards.first,
+      );
+    }
+    setState(() {
+      _savedCards = cards;
+      if (target != null) {
+        _applyCardToControllers(target);
+      }
+    });
+    if (widget.initialCardId != null) {
+      _tabController.animateTo(1);
+    }
+  }
+
+  void _applyCardToControllers(MotorRewindingCardModel card) {
+    _activeCardId = card.id;
+    _cardTitleCtrl.text = card.title;
+    _cardPowerCtrl.text = card.power;
+    _cardVoltageCtrl.text = card.voltage;
+    _cardFreqCtrl.text = card.frequency;
+    _cardRpmCtrl.text = card.rpm;
+    _connectionType = card.connectionType;
+    _groupConnectionType = card.groupConnection;
+    _cardSlotsCtrl.text = card.slotsCount;
+    _cardPitchCtrl.text = card.coilPitch;
+    _cardTurnsCtrl.text = card.turnsCount;
+    _cardWireCtrl.text = card.wireGauge;
+    _cardCopperCtrl.text = card.copperWeight;
+    _cardNotesCtrl.text = card.notes;
+  }
+
+  MotorRewindingCardModel _buildCurrentCardModel() {
+    final existing = _savedCards.where((c) => c.id == _activeCardId).firstOrNull;
+    final now = DateTime.now().toIso8601String();
+    return MotorRewindingCardModel(
+      id: _activeCardId ?? 'REW_${DateTime.now().millisecondsSinceEpoch}',
+      title: _cardTitleCtrl.text.trim(),
+      power: _cardPowerCtrl.text.trim(),
+      voltage: _cardVoltageCtrl.text.trim(),
+      frequency: _cardFreqCtrl.text.trim(),
+      rpm: _cardRpmCtrl.text.trim(),
+      connectionType: _connectionType,
+      groupConnection: _groupConnectionType,
+      slotsCount: _cardSlotsCtrl.text.trim(),
+      coilPitch: _cardPitchCtrl.text.trim(),
+      turnsCount: _cardTurnsCtrl.text.trim(),
+      wireGauge: _cardWireCtrl.text.trim(),
+      copperWeight: _cardCopperCtrl.text.trim(),
+      notes: _cardNotesCtrl.text.trim(),
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+    );
+  }
+
+  Future<void> _saveCurrentCard(bool isRtl, {bool showSnack = true}) async {
+    final card = _buildCurrentCardModel();
+    _activeCardId = card.id;
+    final updated = await MotorRewindingStorageService.upsertCard(card);
+    if (!mounted) return;
+    setState(() => _savedCards = updated);
+    if (showSnack) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 2),
+          backgroundColor: const Color(0xFF059669),
+          content: Text(
+            _tr(
+              'تم حفظ بطاقة لف المحرك في السجل المحلي',
+              'Motor rewinding card saved locally',
+              'موٹر ریوائنڈنگ کارڈ مقامی طور پر محفوظ ہو گیا',
+              'मोटर रिवाइंडिंग कार्ड स्थानीय रूप से सहेजा गया',
+            ),
+          ),
+        ),
+      );
+    }
+  }
+
+  void _startNewCard() {
+    setState(() {
+      _activeCardId = null;
+      _cardTitleCtrl.clear();
+      _cardPowerCtrl.clear();
+      _cardVoltageCtrl.text = '380V';
+      _cardFreqCtrl.text = '50Hz';
+      _cardRpmCtrl.text = '1450';
+      _connectionType = 'Delta (Δ)';
+      _groupConnectionType = 'Series';
+      _cardSlotsCtrl.text = '24';
+      _cardPitchCtrl.text = '1-7';
+      _cardTurnsCtrl.clear();
+      _cardWireCtrl.clear();
+      _cardCopperCtrl.clear();
+      _cardNotesCtrl.clear();
+    });
+  }
+
+  Future<void> _deleteActiveCard(bool isRtl) async {
+    if (_activeCardId == null) return;
+    final updated = await MotorRewindingStorageService.deleteCard(_activeCardId!);
+    if (!mounted) return;
+    setState(() {
+      _savedCards = updated;
+      _startNewCard();
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          _tr('تم حذف البطاقة', 'Card deleted', 'کارڈ حذف کر دیا گیا', 'कार्ड हटाया गया'),
+        ),
+      ),
+    );
   }
 
   @override
@@ -72,6 +201,7 @@ class _MotorRewindingScreenState extends ConsumerState<MotorRewindingScreen>
     _powerCtrl.dispose();
     _voltageCtrl.dispose();
     _pfCtrl.dispose();
+    _cardTitleCtrl.dispose();
     _cardPowerCtrl.dispose();
     _cardVoltageCtrl.dispose();
     _cardFreqCtrl.dispose();
@@ -106,9 +236,12 @@ class _MotorRewindingScreenState extends ConsumerState<MotorRewindingScreen>
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    isRtl
-                        ? 'اكتمل الحد اليومي التجريبي (3/3)'
-                        : 'Daily Guest Limit Reached (3/3)',
+                    _tr(
+                      'اكتمل الحد اليومي التجريبي (3/3)',
+                      'Daily Guest Limit Reached (3/3)',
+                      'مہمان کی روزانہ حد مکمل ہو گئی (3/3)',
+                      'दैनिक अतिथि सीमा पूरी हो गई (3/3)',
+                    ),
                     style: const TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.bold,
@@ -119,9 +252,12 @@ class _MotorRewindingScreenState extends ConsumerState<MotorRewindingScreen>
               ],
             ),
             content: Text(
-              isRtl
-                  ? 'لقد استنفدت الفحوصات الـ 3 المخصصة للوضع التجريبي لهذا اليوم. للتمتع بفحوصات ومساعد ذكي غير محدود، يرجى إنشاء حساب أو تسجيل الدخول.'
-                  : 'You have reached your 3 daily trial attempts for today. To get unlimited AI assistance and diagnostics, please sign in or register.',
+              _tr(
+                'لقد استنفدت الفحوصات الـ 3 المخصصة للوضع التجريبي لهذا اليوم. للتمتع بفحوصات ومساعد ذكي غير محدود، يرجى إنشاء حساب أو تسجيل الدخول.',
+                'You have reached your 3 daily trial attempts for today. To get unlimited AI assistance and diagnostics, please sign in or register.',
+                'آپ نے آج کے 3 آزمائشی مواقع استعمال کر لیے ہیں۔ لامحدود AI مدد اور تشخیص کے لیے براہ کرم سائن ان یا رجسٹر کریں۔',
+                'आपने आज के लिए अपने 3 दैनिक परीक्षण प्रयास पूरे कर लिए हैं। असीमित AI सहायता और निदान के लिए कृपया साइन इन या रजिस्टर करें।',
+              ),
               style: const TextStyle(
                 fontSize: 12.5,
                 color: Color(0xFF334155),
@@ -133,7 +269,7 @@ class _MotorRewindingScreenState extends ConsumerState<MotorRewindingScreen>
               TextButton(
                 onPressed: () => Navigator.pop(ctx),
                 child: Text(
-                  isRtl ? 'إغلاق' : 'Close',
+                  _tr('إغلاق', 'Close', 'بند کریں', 'बंद करें'),
                   style: const TextStyle(color: Colors.grey),
                 ),
               ),
@@ -145,7 +281,12 @@ class _MotorRewindingScreenState extends ConsumerState<MotorRewindingScreen>
                 ),
                 icon: const Icon(Icons.login_rounded, size: 16),
                 label: Text(
-                  isRtl ? 'تسجيل الدخول الآن' : 'Sign In Now',
+                  _tr(
+                    'تسجيل الدخول الآن',
+                    'Sign In Now',
+                    'ابھی سائن ان کریں',
+                    'अभी साइन इन करें',
+                  ),
                   style: const TextStyle(
                     fontWeight: FontWeight.bold,
                     fontSize: 12,
@@ -201,6 +342,15 @@ class _MotorRewindingScreenState extends ConsumerState<MotorRewindingScreen>
       potentialPartsToInspect: const [],
     );
 
+    final lang = ref.read(localeProvider).languageCode;
+    final targetLang = AppTr.t(
+      lang,
+      ar: 'العربية الهندسية الواضحة',
+      en: 'Clear Technical English',
+      ur: 'واضح تکنیکی اردو (Urdu)',
+      hi: 'स्पष्ट तकनीकी हिंदी (Hindi)',
+    );
+
     final systemPrompt = '''
 أنت مهندس خبير في ورشة لف المحركات الكهربائية لدى Dr. Fix.
 تساعد الفنيين في:
@@ -215,7 +365,7 @@ class _MotorRewindingScreenState extends ConsumerState<MotorRewindingScreen>
 - القدرة: $power $unit | الجهد: ${_voltageCtrl.text.trim()}V
 
 أجب بدقة هندسية عملية، وباختصار منظم (Markdown) بدون JSON.
-اللغة المطلوبة: ${isRtl ? 'العربية الهندسية الواضحة' : 'Clear Technical English'}.
+اللغة المطلوبة: $targetLang.
 ''';
 
     showModalBottomSheet(
@@ -225,10 +375,15 @@ class _MotorRewindingScreenState extends ConsumerState<MotorRewindingScreen>
       builder: (_) => ContextualDiagnosticChatSheet(
         report: report,
         isRtl: isRtl,
+        langCode: lang,
         trackSuffix: 'REWINDING',
-        customHeaderTitle: isRtl
-            ? 'مساعد اللف الذكي (AI)'
-            : 'Smart Rewinding Assistant (AI)',
+        customHeaderTitle: AppTr.t(
+          lang,
+          ar: 'مساعد اللف الذكي (AI)',
+          en: 'Smart Rewinding Assistant (AI)',
+          ur: 'اسمارٹ ریوائنڈنگ اسسٹنٹ (AI)',
+          hi: 'स्मार्ट रिवाइंडिंग सहायक (AI)',
+        ),
         customSystemPrompt: systemPrompt,
       ),
     );
@@ -239,11 +394,13 @@ class _MotorRewindingScreenState extends ConsumerState<MotorRewindingScreen>
     setState(() => _isExportingPdf = true);
 
     try {
+      await _saveCurrentCard(isRtl, showSnack: false);
       final box = context.findRenderObject() as RenderBox?;
       final origin = box != null ? box.localToGlobal(Offset.zero) & box.size : null;
 
       await PdfExportService.exportAndShareMotorRewindingCard(
         isRtl: isRtl,
+        langCode: ref.read(localeProvider).languageCode,
         power: _cardPowerCtrl.text,
         voltage: _cardVoltageCtrl.text,
         frequency: _cardFreqCtrl.text,
@@ -278,9 +435,15 @@ class _MotorRewindingScreenState extends ConsumerState<MotorRewindingScreen>
     }
   }
 
+  String get _lang => ref.read(localeProvider).languageCode;
+  String _tr(String ar, String en, String ur, String hi) =>
+      AppTr.t(_lang, ar: ar, en: en, ur: ur, hi: hi);
+
   @override
   Widget build(BuildContext context) {
-    final bool isRtl = ref.watch(localeProvider).languageCode == 'ar';
+    final locale = ref.watch(localeProvider);
+    final lang = locale.languageCode;
+    final bool isRtl = isRtlLocale(locale);
 
     return Directionality(
       textDirection: isRtl ? TextDirection.rtl : TextDirection.ltr,
@@ -308,7 +471,13 @@ class _MotorRewindingScreenState extends ConsumerState<MotorRewindingScreen>
               ),
               const SizedBox(width: 8),
               Text(
-                isRtl ? 'ورشة لف المحركات' : 'Motor Rewinding Workshop',
+                AppTr.t(
+                  lang,
+                  ar: 'ورشة لف المحركات',
+                  en: 'Motor Rewinding Workshop',
+                  ur: 'موٹر ریوائنڈنگ ورکشاپ',
+                  hi: 'मोटर रिवाइंडिंग वर्कशॉप',
+                ),
                 style: const TextStyle(
                   fontSize: 15.5,
                   fontWeight: FontWeight.w800,
@@ -331,11 +500,11 @@ class _MotorRewindingScreenState extends ConsumerState<MotorRewindingScreen>
             tabs: [
               Tab(
                 icon: const Icon(Icons.calculate_rounded, size: 18),
-                text: isRtl ? 'الحاسبات الهندسية' : 'Calculators',
+                text: _tr('الحاسبات الهندسية', 'Calculators', 'انجینئرنگ کیلکولیٹرز', 'इंजीनियरिंग कैलकुलेटर'),
               ),
               Tab(
                 icon: const Icon(Icons.picture_as_pdf_rounded, size: 18),
-                text: isRtl ? 'بطاقة اللف وPDF' : 'Data Card & PDF',
+                text: _tr('بطاقة اللف وPDF', 'Data Card & PDF', 'وائنڈنگ کارڈ اور PDF', 'वाइंडिंग कार्ड और PDF'),
               ),
             ],
           ),
@@ -421,9 +590,12 @@ class _MotorRewindingScreenState extends ConsumerState<MotorRewindingScreen>
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        isRtl
-                            ? 'مساعد اللف الذكي (AI)'
-                            : 'Smart Rewinding AI Assistant',
+                        _tr(
+                          'مساعد اللف الذكي (AI)',
+                          'Smart Rewinding AI Assistant',
+                          'اسمارٹ ریوائنڈنگ AI اسسٹنٹ',
+                          'स्मार्ट रिवाइंडिंग AI सहायक',
+                        ),
                         style: const TextStyle(
                           fontSize: 13.5,
                           fontWeight: FontWeight.bold,
@@ -432,9 +604,12 @@ class _MotorRewindingScreenState extends ConsumerState<MotorRewindingScreen>
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        isRtl
-                            ? 'اسأل عن خطوة اللف، بدائل الأسلاك، وتوصيلات المحركات'
-                            : 'Ask about coil pitch, wire gauges & motor connections',
+                        _tr(
+                          'اسأل عن خطوة اللف، بدائل الأسلاك، وتوصيلات المحركات',
+                          'Ask about coil pitch, wire gauges & motor connections',
+                          'کوائل پچ، تار کے متبادل اور موٹر کنکشن کے بارے میں پوچھیں',
+                          'कॉइल पिच, वायर गेज और मोटर कनेक्शन के बारे में पूछें',
+                        ),
                         style: TextStyle(
                           fontSize: 11,
                           color: Colors.white.withValues(alpha: 0.92),
@@ -509,9 +684,12 @@ class _MotorRewindingScreenState extends ConsumerState<MotorRewindingScreen>
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        isRtl
-                            ? 'البحث عن أسلاك اللف وورش الصيانة'
-                            : 'Find Winding Wire & Repair Shops',
+                        _tr(
+                          'البحث عن أسلاك اللف وورش الصيانة',
+                          'Find Winding Wire & Repair Shops',
+                          'وائنڈنگ وائر اور مرمت کی دکانیں تلاش کریں',
+                          'वाइंडिंग वायर और मरम्मत की दुकानें खोजें',
+                        ),
                         style: const TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.bold,
@@ -520,9 +698,12 @@ class _MotorRewindingScreenState extends ConsumerState<MotorRewindingScreen>
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        isRtl
-                            ? 'تصفح محلات الأسلاك النحاسية، البيرنج، المكثفات وأكواد الخصم'
-                            : 'Browse copper wire suppliers, bearings, capacitors & discount codes',
+                        _tr(
+                          'تصفح محلات الأسلاك النحاسية، البيرنج، المكثفات وأكواد الخصم',
+                          'Browse copper wire suppliers, bearings, capacitors & discount codes',
+                          'تانبے کے تار، بیرنگ، کیپسیٹرز اور ڈسکاؤنٹ کوڈز دیکھیں',
+                          'कॉपर वायर सप्लायर्स, बेयरिंग, कैपेसिटर और डिस्काउंट कोड देखें',
+                        ),
                         style: const TextStyle(
                           fontSize: 10.5,
                           color: Color(0xFF64748B),
@@ -577,9 +758,12 @@ class _MotorRewindingScreenState extends ConsumerState<MotorRewindingScreen>
 
     return _SectionCard(
       icon: Icons.linear_scale_rounded,
-      title: isRtl
-          ? '1. حاسبة خطوة اللف والمجاري'
-          : '1. Coil Pitch & Slots Calculator',
+      title: _tr(
+        '1. حاسبة خطوة اللف والمجاري',
+        '1. Coil Pitch & Slots Calculator',
+        '1. کوائل پچ اور سلاٹس کیلکولیٹر',
+        '1. कॉइल पिच और स्लॉट कैलकुलेटर',
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -588,17 +772,17 @@ class _MotorRewindingScreenState extends ConsumerState<MotorRewindingScreen>
               Expanded(
                 child: _buildNumberField(
                   controller: _slotsCtrl,
-                  label: isRtl ? 'عدد المجاري (Slots)' : 'Slots Count',
+                  label: _tr('عدد المجاري (Slots)', 'Slots Count', 'سلاٹس کی تعداد', 'स्लॉट की संख्या'),
                   onChanged: (_) => setState(() {}),
                 ),
               ),
               const SizedBox(width: 10),
               Expanded(
                 child: _buildDropdownField<int>(
-                  label: isRtl ? 'عدد الأقطاب (Poles)' : 'Poles',
+                  label: _tr('عدد الأقطاب (Poles)', 'Poles', 'پولز کی تعداد', 'पोल की संख्या'),
                   value: _poles,
                   items: const [2, 4, 6, 8],
-                  itemLabel: (p) => '$p ${isRtl ? 'أقطاب' : 'Poles'}',
+                  itemLabel: (p) => '$p ${_tr('أقطاب', 'Poles', 'پولز', 'पोल')}',
                   onChanged: (v) {
                     if (v != null) setState(() => _poles = v);
                   },
@@ -608,12 +792,12 @@ class _MotorRewindingScreenState extends ConsumerState<MotorRewindingScreen>
           ),
           const SizedBox(height: 10),
           _buildDropdownField<int>(
-            label: isRtl ? 'عدد الأوجه (Phases)' : 'Phases',
+            label: _tr('عدد الأوجه (Phases)', 'Phases', 'فیزز', 'फ़ेज़'),
             value: _phases,
             items: const [3, 1],
             itemLabel: (ph) => ph == 3
-                ? (isRtl ? '3 فاز (Three-Phase)' : '3-Phase')
-                : (isRtl ? '1 فاز (Single-Phase)' : '1-Phase'),
+                ? _tr('3 فاز (Three-Phase)', '3-Phase', '3 فیز (Three-Phase)', '3-फ़ेज़ (Three-Phase)')
+                : _tr('1 فاز (Single-Phase)', '1-Phase', '1 فیز (Single-Phase)', '1-फ़ेज़ (Single-Phase)'),
             onChanged: (v) {
               if (v != null) setState(() => _phases = v);
             },
@@ -622,24 +806,24 @@ class _MotorRewindingScreenState extends ConsumerState<MotorRewindingScreen>
           _ResultBox(
             children: [
               _ResultLine(
-                label: isRtl ? 'المجاري لكل قطب (S/P)' : 'Slots per Pole',
+                label: _tr('المجاري لكل قطب (S/P)', 'Slots per Pole', 'فی پول سلاٹس (S/P)', 'प्रति पोल स्लॉट (S/P)'),
                 value: slots > 0 ? slotsPerPole.toStringAsFixed(1) : '-',
               ),
               _ResultLine(
-                label: isRtl ? 'مجاري/قطب/طور (q)' : 'Slots/Pole/Phase (q)',
+                label: _tr('مجاري/قطب/طور (q)', 'Slots/Pole/Phase (q)', 'سلاٹس/پول/فیز (q)', 'स्लॉट/पोल/फ़ेज़ (q)'),
                 value: slots > 0 ? q.toStringAsFixed(2) : '-',
               ),
               _ResultLine(
-                label: isRtl ? 'خطوة اللف الكاملة' : 'Full Coil Pitch',
+                label: _tr('خطوة اللف الكاملة', 'Full Coil Pitch', 'مکمل کوائل پچ', 'पूर्ण कॉइल पिच'),
                 value: slots > 0 ? '1 — $fullPitchEnd' : '-',
                 highlight: true,
               ),
               _ResultLine(
-                label: isRtl ? 'الخطوة المقترحة (خطوة قصيرة)' : 'Short Pitch Option',
+                label: _tr('الخطوة المقترحة (خطوة قصيرة)', 'Short Pitch Option', 'شارٹ پچ آپشن', 'शॉर्ट पिच विकल्प'),
                 value: slots > 0 ? '1 — $shortPitchEnd' : '-',
               ),
               _ResultLine(
-                label: isRtl ? 'السرعة التزامنية (50/60 Hz)' : 'Sync Speed (50/60 Hz)',
+                label: _tr('السرعة التزامنية (50/60 Hz)', 'Sync Speed (50/60 Hz)', 'ہم آہنگ رفتار (50/60 Hz)', 'सिंक स्पीड (50/60 Hz)'),
                 value: '$syncRpm50 / $syncRpm60 RPM',
               ),
             ],
@@ -657,33 +841,39 @@ class _MotorRewindingScreenState extends ConsumerState<MotorRewindingScreen>
 
     return _SectionCard(
       icon: Icons.cable_rounded,
-      title: isRtl
-          ? '2. حاسبة قطر ومساحة السلك والتوازي'
-          : '2. Wire Gauge, Area & Parallel Calculator',
+      title: _tr(
+        '2. حاسبة قطر ومساحة السلك والتوازي',
+        '2. Wire Gauge, Area & Parallel Calculator',
+        '2. تار کا قطر، رقبہ اور متوازی کیلکولیٹر',
+        '2. वायर गेज, क्षेत्रफल और समानांतर कैलकुलेटर',
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _buildNumberField(
             controller: _wireDiameterCtrl,
-            label: isRtl
-                ? 'قطر السلك الأصلي (mm)'
-                : 'Original Wire Diameter (mm)',
+            label: _tr(
+              'قطر السلك الأصلي (mm)',
+              'Original Wire Diameter (mm)',
+              'اصل تار کا قطر (mm)',
+              'मूल तार का व्यास (mm)',
+            ),
             onChanged: (_) => setState(() {}),
           ),
           const SizedBox(height: 12),
           _ResultBox(
             children: [
               _ResultLine(
-                label: isRtl ? 'مساحة المقطع العرضي' : 'Cross-Section Area',
+                label: _tr('مساحة المقطع العرضي', 'Cross-Section Area', 'کراس سیکشن ایریا', 'क्रॉस-सेक्शन क्षेत्रफल'),
                 value: d > 0 ? '${area.toStringAsFixed(3)} mm²' : '-',
                 highlight: true,
               ),
               _ResultLine(
-                label: isRtl ? 'البديل بسلكين على التوازي (×2)' : '2 Parallel Strands (×2)',
+                label: _tr('البديل بسلكين على التوازي (×2)', '2 Parallel Strands (×2)', '2 متوازی تار (×2)', '2 समानांतर तार (×2)'),
                 value: d > 0 ? '${d2.toStringAsFixed(2)} mm' : '-',
               ),
               _ResultLine(
-                label: isRtl ? 'البديل بـ 3 أسلاك على التوازي (×3)' : '3 Parallel Strands (×3)',
+                label: _tr('البديل بـ 3 أسلاك على التوازي (×3)', '3 Parallel Strands (×3)', '3 متوازی تار (×3)', '3 समानांतर तार (×3)'),
                 value: d > 0 ? '${d3.toStringAsFixed(2)} mm' : '-',
               ),
             ],
@@ -711,9 +901,12 @@ class _MotorRewindingScreenState extends ConsumerState<MotorRewindingScreen>
 
     return _SectionCard(
       icon: Icons.electric_meter_rounded,
-      title: isRtl
-          ? '3. حاسبة التيار الاسمي للمحرك'
-          : '3. Motor Rated Current Calculator',
+      title: _tr(
+        '3. حاسبة التيار الاسمي للمحرك',
+        '3. Motor Rated Current Calculator',
+        '3. موٹر ریٹیڈ کرنٹ کیلکولیٹر',
+        '3. मोटर रेटेड करंट कैलकुलेटर',
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -723,14 +916,14 @@ class _MotorRewindingScreenState extends ConsumerState<MotorRewindingScreen>
                 flex: 2,
                 child: _buildNumberField(
                   controller: _powerCtrl,
-                  label: isRtl ? 'القدرة' : 'Power',
+                  label: _tr('القدرة', 'Power', 'پاور', 'पावर'),
                   onChanged: (_) => setState(() {}),
                 ),
               ),
               const SizedBox(width: 8),
               Expanded(
                 child: _buildDropdownField<bool>(
-                  label: isRtl ? 'الوحدة' : 'Unit',
+                  label: _tr('الوحدة', 'Unit', 'یونٹ', 'इकाई'),
                   value: _isHpUnit,
                   items: const [false, true],
                   itemLabel: (hp) => hp ? 'HP' : 'kW',
@@ -752,7 +945,7 @@ class _MotorRewindingScreenState extends ConsumerState<MotorRewindingScreen>
                         Expanded(
                           child: _buildNumberField(
                             controller: _voltageCtrl,
-                            label: isRtl ? 'الجهد (V)' : 'Voltage (V)',
+                            label: _tr('الجهد (V)', 'Voltage (V)', 'وولٹیج (V)', 'वोल्टेज (V)'),
                             onChanged: (_) => setState(() {}),
                           ),
                         ),
@@ -768,12 +961,12 @@ class _MotorRewindingScreenState extends ConsumerState<MotorRewindingScreen>
                     ),
                     const SizedBox(height: 10),
                     _buildDropdownField<bool>(
-                      label: isRtl ? 'الطور' : 'Phase',
+                      label: _tr('الطور', 'Phase', 'فیز', 'फ़ेज़'),
                       value: _isThreePhase,
                       items: const [true, false],
                       itemLabel: (three) => three
-                          ? (isRtl ? '3 فاز (Three-Phase)' : '3-Phase')
-                          : (isRtl ? '1 فاز (Single-Phase)' : '1-Phase'),
+                          ? _tr('3 فاز (Three-Phase)', '3-Phase', '3 فیز (Three-Phase)', '3-फ़ेज़ (Three-Phase)')
+                          : _tr('1 فاز (Single-Phase)', '1-Phase', '1 فیز (Single-Phase)', '1-फ़ेज़ (Single-Phase)'),
                       onChanged: (v) {
                         if (v != null) setState(() => _isThreePhase = v);
                       },
@@ -786,19 +979,19 @@ class _MotorRewindingScreenState extends ConsumerState<MotorRewindingScreen>
                   Expanded(
                     child: _buildNumberField(
                       controller: _voltageCtrl,
-                      label: isRtl ? 'الجهد (V)' : 'Voltage (V)',
+                      label: _tr('الجهد (V)', 'Voltage (V)', 'وولٹیج (V)', 'वोल्टेज (V)'),
                       onChanged: (_) => setState(() {}),
                     ),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: _buildDropdownField<bool>(
-                      label: isRtl ? 'الطور' : 'Phase',
+                      label: _tr('الطور', 'Phase', 'فیز', 'फ़ेज़'),
                       value: _isThreePhase,
                       items: const [true, false],
                       itemLabel: (three) => three
-                          ? (isRtl ? '3 فاز' : '3-Phase')
-                          : (isRtl ? '1 فاز' : '1-Phase'),
+                          ? _tr('3 فاز', '3-Phase', '3 فیز', '3-फ़ेज़')
+                          : _tr('1 فاز', '1-Phase', '1 فیز', '1-फ़ेज़'),
                       onChanged: (v) {
                         if (v != null) setState(() => _isThreePhase = v);
                       },
@@ -820,16 +1013,16 @@ class _MotorRewindingScreenState extends ConsumerState<MotorRewindingScreen>
           _ResultBox(
             children: [
               _ResultLine(
-                label: isRtl ? 'القدرة المكافئة' : 'Equivalent Power',
+                label: _tr('القدرة المكافئة', 'Equivalent Power', 'مساوی پاور', 'समतुल्य पावर'),
                 value: powerKw > 0 ? '${powerKw.toStringAsFixed(2)} kW' : '-',
               ),
               _ResultLine(
-                label: isRtl ? 'التيار الاسمي المقدر (η=90%)' : 'Rated Current (η=90%)',
+                label: _tr('التيار الاسمي المقدر (η=90%)', 'Rated Current (η=90%)', 'ریٹیڈ کرنٹ (η=90%)', 'रेटेड करंट (η=90%)'),
                 value: current > 0 ? '${current.toStringAsFixed(2)} A' : '-',
                 highlight: true,
               ),
               _ResultLine(
-                label: isRtl ? 'ضبط الأوفرلود المقترح (1.05×)' : 'Suggested Overload (1.05×)',
+                label: _tr('ضبط الأوفرلود المقترح (1.05×)', 'Suggested Overload (1.05×)', 'تجویز کردہ اوورلوڈ (1.05×)', 'सुझावित ओवरलोड (1.05×)'),
                 value: current > 0 ? '${(current * 1.05).toStringAsFixed(2)} A' : '-',
               ),
             ],
@@ -847,18 +1040,76 @@ class _MotorRewindingScreenState extends ConsumerState<MotorRewindingScreen>
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       child: _SectionCard(
         icon: Icons.assignment_rounded,
-        title: isRtl
-            ? 'بطاقة بيانات لف المحرك'
-            : 'Motor Rewinding Data Card',
+        title: _tr(
+          'بطاقة بيانات لف المحرك',
+          'Motor Rewinding Data Card',
+          'موٹر ریوائنڈنگ ڈیٹا کارڈ',
+          'मोटर रिवाइंडिंग डेटा कार्ड',
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (_savedCards.isNotEmpty) ...[
+              Row(
+                children: [
+                  Expanded(
+                    child: DropdownButtonFormField<String?>(
+                      value: _savedCards.any((c) => c.id == _activeCardId) ? _activeCardId : null,
+                      decoration: _inputDecoration(
+                        _tr(
+                          'البطاقات المحفوظة (${_savedCards.length})',
+                          'Saved Cards (${_savedCards.length})',
+                          'محفوظ کارڈز (${_savedCards.length})',
+                          'सहेजे गए कार्ड (${_savedCards.length})',
+                        ),
+                      ),
+                      style: const TextStyle(fontSize: 12.5, color: Color(0xFF1E293B), fontFamily: 'Tajawal'),
+                      items: [
+                        DropdownMenuItem<String?>(
+                          value: null,
+                          child: Text(_tr('+ بطاقة جديدة', '+ New Card', '+ نیا کارڈ', '+ नया कार्ड')),
+                        ),
+                        ..._savedCards.map(
+                          (c) => DropdownMenuItem<String?>(
+                            value: c.id,
+                            child: Text(c.displayTitle(isRtl), overflow: TextOverflow.ellipsis),
+                          ),
+                        ),
+                      ],
+                      onChanged: (id) {
+                        if (id == null) {
+                          _startNewCard();
+                        } else {
+                          final found = _savedCards.firstWhere((c) => c.id == id);
+                          setState(() => _applyCardToControllers(found));
+                        }
+                      },
+                    ),
+                  ),
+                  if (_activeCardId != null) ...[
+                    const SizedBox(width: 8),
+                    IconButton(
+                      tooltip: _tr('حذف البطاقة', 'Delete Card', 'کارڈ حذف کریں', 'कार्ड हटाएं'),
+                      onPressed: () => _deleteActiveCard(isRtl),
+                      icon: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent),
+                    ),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 10),
+            ],
+            _buildTextField(
+              controller: _cardTitleCtrl,
+              label: _tr('اسم / مرجع المحرك (للسجل)', 'Motor Name / Reference', 'موٹر کا نام / حوالہ', 'मोटर का नाम / संदर्भ'),
+              hint: _tr('مثال: محرك مضخة خط الإنتاج 2', 'e.g., Line 2 Pump Motor', 'مثال: لائن 2 پمپ موٹر', 'उदा. लाइन 2 पंप मोटर'),
+            ),
+            const SizedBox(height: 10),
             Row(
               children: [
                 Expanded(
                   child: _buildTextField(
                     controller: _cardPowerCtrl,
-                    label: isRtl ? 'القدرة (kW / HP)' : 'Power (kW / HP)',
+                    label: _tr('القدرة (kW / HP)', 'Power (kW / HP)', 'پاور (kW / HP)', 'पावर (kW / HP)'),
                     hint: '7.5 kW / 10 HP',
                   ),
                 ),
@@ -866,7 +1117,7 @@ class _MotorRewindingScreenState extends ConsumerState<MotorRewindingScreen>
                 Expanded(
                   child: _buildTextField(
                     controller: _cardVoltageCtrl,
-                    label: isRtl ? 'الجهد (V)' : 'Voltage (V)',
+                    label: _tr('الجهد (V)', 'Voltage (V)', 'وولٹیج (V)', 'वोल्टेज (V)'),
                     hint: '380V',
                   ),
                 ),
@@ -878,7 +1129,7 @@ class _MotorRewindingScreenState extends ConsumerState<MotorRewindingScreen>
                 Expanded(
                   child: _buildTextField(
                     controller: _cardFreqCtrl,
-                    label: isRtl ? 'التردد (Hz)' : 'Frequency (Hz)',
+                    label: _tr('التردد (Hz)', 'Frequency (Hz)', 'فریکوئنسی (Hz)', 'आवृत्ति (Hz)'),
                     hint: '50Hz',
                   ),
                 ),
@@ -886,7 +1137,7 @@ class _MotorRewindingScreenState extends ConsumerState<MotorRewindingScreen>
                 Expanded(
                   child: _buildTextField(
                     controller: _cardRpmCtrl,
-                    label: isRtl ? 'السرعة (RPM)' : 'Speed (RPM)',
+                    label: _tr('السرعة (RPM)', 'Speed (RPM)', 'رفتار (RPM)', 'गति (RPM)'),
                     hint: '1450',
                   ),
                 ),
@@ -897,7 +1148,7 @@ class _MotorRewindingScreenState extends ConsumerState<MotorRewindingScreen>
               children: [
                 Expanded(
                   child: _buildDropdownField<String>(
-                    label: isRtl ? 'توصيلة الروزتة' : 'Terminal Box',
+                    label: _tr('توصيلة الروزتة', 'Terminal Box', 'ٹرمینل باکس', 'टर्मिनल बॉक्स'),
                     value: _connectionType,
                     items: const [
                       'Delta (Δ)',
@@ -914,12 +1165,12 @@ class _MotorRewindingScreenState extends ConsumerState<MotorRewindingScreen>
                 const SizedBox(width: 10),
                 Expanded(
                   child: _buildDropdownField<String>(
-                    label: isRtl ? 'توصيل المجموعات' : 'Group Link',
+                    label: _tr('توصيل المجموعات', 'Group Link', 'گروپ کنکشن', 'ग्रुप लिंक'),
                     value: _groupConnectionType,
                     items: const ['Series', 'Parallel'],
                     itemLabel: (v) => v == 'Series'
-                        ? (isRtl ? 'توالي (Series)' : 'Series')
-                        : (isRtl ? 'توازي (Parallel)' : 'Parallel'),
+                        ? _tr('توالي (Series)', 'Series', 'سیریز (Series)', 'सीरीज़ (Series)')
+                        : _tr('توازي (Parallel)', 'Parallel', 'متوازی (Parallel)', 'समानांतर (Parallel)'),
                     onChanged: (v) {
                       if (v != null) setState(() => _groupConnectionType = v);
                     },
@@ -933,7 +1184,7 @@ class _MotorRewindingScreenState extends ConsumerState<MotorRewindingScreen>
                 Expanded(
                   child: _buildTextField(
                     controller: _cardSlotsCtrl,
-                    label: isRtl ? 'عدد المجاري' : 'Slots',
+                    label: _tr('عدد المجاري', 'Slots', 'سلاٹس', 'स्लॉट'),
                     hint: '24',
                     onChanged: (_) => setState(() {}),
                   ),
@@ -942,7 +1193,7 @@ class _MotorRewindingScreenState extends ConsumerState<MotorRewindingScreen>
                 Expanded(
                   child: _buildTextField(
                     controller: _cardPitchCtrl,
-                    label: isRtl ? 'خطوة اللف' : 'Coil Pitch',
+                    label: _tr('خطوة اللف', 'Coil Pitch', 'کوائل پچ', 'कॉइल पिच'),
                     hint: '1-7',
                     onChanged: (_) => setState(() {}),
                   ),
@@ -955,7 +1206,7 @@ class _MotorRewindingScreenState extends ConsumerState<MotorRewindingScreen>
                 Expanded(
                   child: _buildTextField(
                     controller: _cardTurnsCtrl,
-                    label: isRtl ? 'عدد اللفات' : 'Turns',
+                    label: _tr('عدد اللفات', 'Turns', 'ٹرنز', 'टर्न'),
                     hint: '42',
                   ),
                 ),
@@ -963,7 +1214,7 @@ class _MotorRewindingScreenState extends ConsumerState<MotorRewindingScreen>
                 Expanded(
                   child: _buildTextField(
                     controller: _cardWireCtrl,
-                    label: isRtl ? 'قطر السلك (mm)' : 'Wire (mm)',
+                    label: _tr('قطر السلك (mm)', 'Wire (mm)', 'تار (mm)', 'तार (mm)'),
                     hint: '0.95 + 1.00',
                   ),
                 ),
@@ -972,21 +1223,39 @@ class _MotorRewindingScreenState extends ConsumerState<MotorRewindingScreen>
             const SizedBox(height: 10),
             _buildTextField(
               controller: _cardCopperCtrl,
-              label: isRtl ? 'وزن النحاس (kg)' : 'Copper Weight (kg)',
+              label: _tr('وزن النحاس (kg)', 'Copper Weight (kg)', 'تانبے کا وزن (kg)', 'तांबे का वजन (kg)'),
               hint: '4.8 kg',
             ),
             const SizedBox(height: 10),
             _buildTextField(
               controller: _cardNotesCtrl,
-              label: isRtl ? 'ملاحظات الورشة' : 'Workshop Notes',
-              hint: isRtl
-                  ? 'درجة العزل F، تم تبديل البيرنج الأمامي...'
-                  : 'Insulation class F, front bearing replaced...',
+              label: _tr('ملاحظات الورشة', 'Workshop Notes', 'ورکشاپ نوٹس', 'वर्कशॉप नोट्स'),
+              hint: _tr(
+                'درجة العزل F، تم تبديل البيرنج الأمامي...',
+                'Insulation class F, front bearing replaced...',
+                'انسولیشن کلاس F، فرنٹ بیرنگ تبدیل کیا گیا...',
+                'इंसुलेशन क्लास F, फ्रंट बेयरिंग बदला गया...',
+              ),
               maxLines: 3,
             ),
             const SizedBox(height: 16),
             _buildLiveWindingDiagramPreview(isRtl),
             const SizedBox(height: 16),
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: _brandBlue,
+                side: const BorderSide(color: _brandBlue),
+                minimumSize: const Size.fromHeight(44),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+              onPressed: () => _saveCurrentCard(isRtl),
+              icon: const Icon(Icons.save_rounded, size: 19),
+              label: Text(
+                _tr('حفظ البطاقة في السجل', 'Save Card to History', 'کارڈ ریکارڈ میں محفوظ کریں', 'कार्ड इतिहास में सहेजें'),
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+              ),
+            ),
+            const SizedBox(height: 10),
             Builder(
               builder: (btnCtx) => SizedBox(
                 height: 48,
@@ -1013,9 +1282,12 @@ class _MotorRewindingScreenState extends ConsumerState<MotorRewindingScreen>
                         )
                       : const Icon(Icons.picture_as_pdf_rounded, size: 20),
                   label: Text(
-                    isRtl
-                        ? 'تصدير ومشاركة بطاقة المحرك PDF'
-                        : 'Export & Share Motor Card PDF',
+                    _tr(
+                      'تصدير ومشاركة بطاقة المحرك PDF',
+                      'Export & Share Motor Card PDF',
+                      'موٹر کارڈ PDF ایکسپورٹ اور شیئر کریں',
+                      'मोटर कार्ड PDF निर्यात और साझा करें',
+                    ),
                     style: const TextStyle(
                       fontSize: 13.5,
                       fontWeight: FontWeight.bold,
@@ -1081,9 +1353,12 @@ class _MotorRewindingScreenState extends ConsumerState<MotorRewindingScreen>
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  isRtl
-                      ? 'مخطط لف المجاري والروزتة (معاينة حية)'
-                      : 'Winding & Terminal Diagram (Live Preview)',
+                  _tr(
+                    'مخطط لف المجاري والروزتة (معاينة حية)',
+                    'Winding & Terminal Diagram (Live Preview)',
+                    'وائنڈنگ اور ٹرمینل ڈایاگرام (لائیو پیش نظارہ)',
+                    'वाइंडिंग और टर्मिनल आरेख (लाइव पूर्वावलोकन)',
+                  ),
                   style: const TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.bold,
@@ -1095,9 +1370,12 @@ class _MotorRewindingScreenState extends ConsumerState<MotorRewindingScreen>
           ),
           const SizedBox(height: 4),
           Text(
-            isRtl
-                ? 'U (أحمر)  •  V (أزرق)  •  W (أخضر)  |  المجموعات: $_groupConnectionType'
-                : 'U (Red)  •  V (Blue)  •  W (Green)  |  Groups: $_groupConnectionType',
+            _tr(
+              'U (أحمر)  •  V (أزرق)  •  W (أخضر)  |  المجموعات: $_groupConnectionType',
+              'U (Red)  •  V (Blue)  •  W (Green)  |  Groups: $_groupConnectionType',
+              'U (سرخ)  •  V (نیلا)  •  W (سبز)  |  گروپس: $_groupConnectionType',
+              'U (लाल)  •  V (नीला)  •  W (हरा)  |  समूह: $_groupConnectionType',
+            ),
             style: const TextStyle(fontSize: 10.5, color: Color(0xFF64748B)),
           ),
           const SizedBox(height: 10),

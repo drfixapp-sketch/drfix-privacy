@@ -74,5 +74,18 @@
 	<string>يحتاج التطبيق للوصول إلى الميكروفون لاستخدام ميزة التشخيص الصوتي وتحويل الكلام إلى نص.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>يحتاج التطبيق لإذن التعرف على الكلام لتشغيل ميزة المساعد الصوتي في التشخيص.</string>
+	<key>GIDClientID</key>
+	<string>87995924664-7agoubaish1nv4129furqqfs02n3i6vv.apps.googleusercontent.com</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>com.googleusercontent.apps.87995924664-7agoubaish1nv4129furqqfs02n3i6vv</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>

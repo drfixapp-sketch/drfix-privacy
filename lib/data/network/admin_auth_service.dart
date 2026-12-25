@@ -1,6 +1,3 @@
-import 'dart:convert';
-import 'package:crypto/crypto.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -19,11 +16,21 @@ class AdminPermissions {
     required this.canManageTickets,
   });
 
+  bool get hasAnyPermission =>
+      isSuperAdmin || canApproveFaults || canManagePromos || canManageTickets;
+
   factory AdminPermissions.superAdmin() => const AdminPermissions(
     isSuperAdmin: true,
     canApproveFaults: true,
     canManagePromos: true,
     canManageTickets: true,
+  );
+
+  factory AdminPermissions.restricted() => const AdminPermissions(
+    isSuperAdmin: false,
+    canApproveFaults: false,
+    canManagePromos: false,
+    canManageTickets: false,
   );
 
   factory AdminPermissions.fromFirestore(Map<String, dynamic> data) => AdminPermissions(
@@ -55,13 +62,10 @@ class AdminAuthResult {
       AdminAuthResult(isAuthorized: false, errorMessage: message);
 }
 
-/// خدمة إدارة وتأمين صلاحيات المشرفين
+/// خدمة إدارة وتأمين صلاحيات المشرفين عبر Firebase Auth و Firestore فقط
 class AdminAuthService {
   static const String superAdminEmail = "drfixapp@gmail.com";
   static AdminPermissions? activePermissions;
-
-  static const String _passKey = "admin_secure_password";
-  static const String _defaultPassword = "053655";
 
   /// مصادقة المشرف عبر Firebase Auth والتحقق من الصلاحيات
   static Future<AdminAuthResult> authenticateAdmin({
@@ -73,15 +77,12 @@ class AdminAuthService {
       return AdminAuthResult.unauthorized('يرجى إدخال البريد الإلكتروني وكلمة المرور.');
     }
 
-    try {
-      if (Firebase.apps.isEmpty) {
-        // Fallback في حال عدم توفر اتصال Firebase الفوري
-        if (cleanEmail == superAdminEmail) {
-          activePermissions = AdminPermissions.superAdmin();
-          return AdminAuthResult(isAuthorized: true, permissions: activePermissions);
-        }
-      }
+    if (Firebase.apps.isEmpty) {
+      activePermissions = null;
+      return AdminAuthResult.unauthorized('خدمة المصادقة السحابية غير متوفرة حالياً.');
+    }
 
+    try {
       final credential = await FirebaseAuth.instance.signInWithEmailAndPassword(
         email: cleanEmail,
         password: password,
@@ -99,23 +100,23 @@ class AdminAuthService {
       }
 
       // 2. فحص مجموعة admins في Firestore للمشرفين الآخرين
-      if (Firebase.apps.isNotEmpty) {
-        final adminDoc = await FirebaseFirestore.instance.collection('admins').doc(user.uid).get();
-        if (adminDoc.exists) {
-          final data = adminDoc.data() ?? {};
-          final bool isActive = data['is_active'] as bool? ?? true;
-          if (isActive) {
-            activePermissions = AdminPermissions.fromFirestore(data);
-            return AdminAuthResult.authorized(user: user, permissions: activePermissions!);
-          } else {
-            await FirebaseAuth.instance.signOut();
-            return AdminAuthResult.unauthorized('تم تعطيل حساب المشرف هذا من قبل الإدارة العليا.');
-          }
+      final adminDoc = await FirebaseFirestore.instance.collection('admins').doc(user.uid).get();
+      if (adminDoc.exists) {
+        final data = adminDoc.data() ?? {};
+        final bool isActive = data['is_active'] as bool? ?? true;
+        if (isActive) {
+          activePermissions = AdminPermissions.fromFirestore(data);
+          return AdminAuthResult.authorized(user: user, permissions: activePermissions!);
+        } else {
+          await FirebaseAuth.instance.signOut();
+          activePermissions = null;
+          return AdminAuthResult.unauthorized('تم تعطيل حساب المشرف هذا من قبل الإدارة العليا.');
         }
       }
 
       // في حال لم يكن مسجلاً في مجموعة المشرفين
       await FirebaseAuth.instance.signOut();
+      activePermissions = null;
       return AdminAuthResult.unauthorized('هذا الحساب لا يمتلك صلاحيات إدارية كافية.');
     } on FirebaseAuthException catch (e) {
       String msg = 'خطأ في تسجيل الدخول: ${e.message}';
@@ -126,48 +127,5 @@ class AdminAuthService {
     } catch (e) {
       return AdminAuthResult.unauthorized('حدث خطأ أثناء فحص الصلاحيات: $e');
     }
-  }
-
-  /// تحويل النص إلى SHA-256 Hash كدالة مساعدة
-  static String _hashPassword(String input) {
-    final bytes = utf8.encode(input);
-    final digest = sha256.convert(bytes);
-    return digest.toString();
-  }
-
-  static Future<bool> verifyPassword(String input) async {
-    final prefs = await SharedPreferences.getInstance();
-    String? stored = prefs.getString(_passKey);
-
-    if (stored != null && stored.length != 64) {
-      final upgraded = _hashPassword(stored);
-      await prefs.setString(_passKey, upgraded);
-      stored = upgraded;
-    }
-
-    final currentHash = stored ?? _hashPassword(_defaultPassword);
-    return _hashPassword(input) == currentHash;
-  }
-
-  static Future<bool> updatePassword(String oldPassword, String newPassword) async {
-    final prefs = await SharedPreferences.getInstance();
-    String? stored = prefs.getString(_passKey);
-
-    if (stored != null && stored.length != 64) {
-      stored = _hashPassword(stored);
-      await prefs.setString(_passKey, stored);
-    }
-
-    final currentHash = stored ?? _hashPassword(_defaultPassword);
-    if (_hashPassword(oldPassword) == currentHash) {
-      await prefs.setString(_passKey, _hashPassword(newPassword));
-      return true;
-    }
-    return false;
-  }
-
-  static Future<void> changeAdminPassword(String newPassword) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_passKey, _hashPassword(newPassword));
   }
 }

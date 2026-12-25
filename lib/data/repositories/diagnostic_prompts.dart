@@ -18,9 +18,20 @@ class DiagnosticPromptsRepository {
     Uint8List? photoBytes,
     String locale = 'en',
   }) async {
-    final String lang = locale == 'ar'
-        ? 'Arabic (Modern Standard Arabic). ALL JSON values MUST be in Arabic.'
-        : 'English. ALL JSON values MUST be in English.';
+    final String lang;
+    switch (locale) {
+      case 'ar':
+        lang = 'Arabic (Modern Standard Arabic). ALL JSON values MUST be in Arabic.';
+        break;
+      case 'ur':
+        lang = 'Urdu (in Perso-Arabic script / اردو). ALL JSON values MUST be in Urdu.';
+        break;
+      case 'hi':
+        lang = 'Hindi (in Devanagari script / हिन्दी). ALL JSON values MUST be in Hindi.';
+        break;
+      default:
+        lang = 'English. ALL JSON values MUST be in English.';
+    }
 
     final String normalizedEquipmentName = equipmentName.trim().isNotEmpty ? equipmentName.trim() : 'غير محدد';
     final String normalizedEquipmentType = equipmentType.trim().isNotEmpty ? equipmentType.trim() : 'غير محدد';

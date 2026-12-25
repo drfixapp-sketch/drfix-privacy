@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 import 'diagnostic_report_screen.dart';
+import 'package:dr_fix/core/localization/app_translations.dart';
 import 'package:dr_fix/main.dart';
 import 'package:dr_fix/data/models/dynamic_field_config.dart';
 import 'package:dr_fix/presentation/widgets/custom_drawer.dart';
@@ -70,7 +71,7 @@ class _DeviceInfoScreenState extends ConsumerState<DeviceInfoScreen> {
         onError: (error) {
           debugPrint('STT Error: ${error.errorMsg}');
           if (!mounted) return;
-          final bool isRtl = ref.read(localeProvider).languageCode == 'ar';
+          final bool isRtl = isRtlLocale(ref.read(localeProvider));
           setState(() => _activeMicField = '');
 
           final errMsg = error.errorMsg.toLowerCase();
@@ -439,36 +440,37 @@ class _DeviceInfoScreenState extends ConsumerState<DeviceInfoScreen> {
     @override
   Widget build(BuildContext context) {
     final localeState = ref.watch(localeProvider);
-    final bool isRtl = localeState.languageCode == 'ar';
+    final String lang = localeState.languageCode;
+    final bool isRtl = isRtlLocale(localeState);
     
     // الحصول على الإعدادات الحركية والديناميكية بناءً على اسم القسم المختار
     final dynamicConfig = DynamicFieldConfig.getConfigForCategory(widget.categoryName);
 
     final String cat = widget.categoryName.trim().toLowerCase();
-    final bool isAutomotive = cat.contains('سيارات') || cat.contains('مركبات') || cat.contains('auto') || cat.contains('car') || cat.contains('automotive');
+    final bool isAutomotive = cat.contains('سيارات') || cat.contains('مركبات') || cat.contains('auto') || cat.contains('car') || cat.contains('automotive') || cat.contains('گاڑیاں') || cat.contains('ऑटोमोबाइल');
 
-    // 🌍 معجم نصوص الشاشة المترجم بالكامل للغتين لضمان استقرار الواجهة
-    final String labelMainDevice = isRtl ? 'معلومات الجهاز الأساسية' : 'Basic Device Information';
+    // 🌍 معجم نصوص الشاشة المترجم للغات الأربع لضمان استقرار الواجهة
+    final String labelMainDevice = AppTr.t(lang, ar: 'معلومات الجهاز الأساسية', en: 'Basic Device Information', ur: 'ڈیوائس کی بنیادی معلومات', hi: 'बुनियादी डिवाइस जानकारी');
     final String hintDeviceName = isRtl ? dynamicConfig.deviceNameHintAr : dynamicConfig.deviceNameHintEn;
     final String hintManufacturer = isRtl ? dynamicConfig.manufacturerHintAr : dynamicConfig.manufacturerHintEn;
     final String hintModel = isRtl ? dynamicConfig.modelHintAr : dynamicConfig.modelHintEn;
-    final String labelDescribeProblem = isRtl ? 'أوصف المشكلة بالتفصيل' : 'Describe the Problem in Detail';
+    final String labelDescribeProblem = AppTr.t(lang, ar: 'أوصف المشكلة بالتفصيل', en: 'Describe the Problem in Detail', ur: 'مسئلے کی تفصیل بیان کریں', hi: 'समस्या का विस्तार से वर्णन करें');
     final String hintProblemDetails = isRtl ? dynamicConfig.problemDetailsHintAr : dynamicConfig.problemDetailsHintEn;
-    final String labelObservations = isRtl ? 'ماذا تلاحظ؟ (العلامات الحركية والحسية)' : 'What do you notice? (Kinetic & Sensory Signs)';
+    final String labelObservations = AppTr.t(lang, ar: 'ماذا تلاحظ؟ (العلامات الحركية والحسية)', en: 'What do you notice? (Kinetic & Sensory Signs)', ur: 'آپ کیا محسوس کر رہے ہیں؟ (علامات)', hi: 'आप क्या देख रहे हैं? (लक्षण)');
     final String hintObservations = isRtl ? dynamicConfig.observationsHintAr : dynamicConfig.observationsHintEn;
-    final String labelErrorCodes = isRtl ? 'رموز الأخطاء إن وجدت' : 'Error Codes (If Any)';
+    final String labelErrorCodes = AppTr.t(lang, ar: 'رموز الأخطاء إن وجدت', en: 'Error Codes (If Any)', ur: 'خرابی کے کوڈز (اگر ہوں)', hi: 'त्रुटि कोड (यदि कोई हो)');
     final String hintErrorCode = isRtl ? dynamicConfig.errorCodeHintAr : dynamicConfig.errorCodeHintEn;
 
-    final String labelVisualAi = isRtl ? '📸 التحليل البصري الذكي المدمج (حتى 3 صور مجاناً)' : '📸 Integrated Visual AI Analysis (Up to 3 Photos)';
-    final String titleImgGeneral = isRtl ? 'صورة رقم 1' : 'Image 1';
-    final String titleImgPlate = isRtl ? 'صورة رقم 2' : 'Image 2';
-    final String titleImgCloseUp = isRtl ? 'صورة رقم 3' : 'Image 3';
+    final String labelVisualAi = AppTr.t(lang, ar: '📸 التحليل البصري الذكي المدمج (حتى 3 صور مجاناً)', en: '📸 Integrated Visual AI Analysis (Up to 3 Photos)', ur: '📸 سمارٹ بصری AI تجزیہ (زیادہ سے زیادہ 3 تصاویر)', hi: '📸 एकीकृत विज़ुअल AI विश्लेषण (अधिकतम 3 फोटो)');
+    final String titleImgGeneral = AppTr.t(lang, ar: 'صورة رقم 1', en: 'Image 1', ur: 'تصویر 1', hi: 'फोटो 1');
+    final String titleImgPlate = AppTr.t(lang, ar: 'صورة رقم 2', en: 'Image 2', ur: 'تصویر 2', hi: 'फोटो 2');
+    final String titleImgCloseUp = AppTr.t(lang, ar: 'صورة رقم 3', en: 'Image 3', ur: 'تصویر 3', hi: 'फोटो 3');
 
-    final String submitButtonText = isRtl ? '🔍 بدء التشخيص الذكي' : '🔍 Start Smart Diagnosis';
+    final String submitButtonText = AppTr.t(lang, ar: '🔍 بدء التشخيص الذكي', en: '🔍 Start Smart Diagnosis', ur: '🔍 سمارٹ تشخیص شروع کریں', hi: '🔍 स्मार्ट निदान शुरू करें');
     final bool hasRequired = _deviceNameController.text.trim().isNotEmpty && _problemDetailsController.text.trim().isNotEmpty;
     final String submitButtonLabel = hasRequired
       ? submitButtonText
-      : (isRtl ? '📝 أدخل اسم الجهاز ووصف العطل لبدء التشخيص الذكي' : '📝 Enter device name and fault description to start smart diagnosis');
+      : AppTr.t(lang, ar: '📝 أدخل اسم الجهاز ووصف العطل لبدء التشخيص الذكي', en: '📝 Enter device name and fault description to start smart diagnosis', ur: '📝 تشخیص شروع کرنے کے لیے ڈیوائس کا نام اور خرابی درج کریں', hi: '📝 निदान शुरू करने के लिए डिवाइस का नाम और दोष विवरण दर्ज करें');
 
     return Directionality(
       textDirection: isRtl ? TextDirection.rtl : TextDirection.ltr,
@@ -774,7 +776,7 @@ class _DeviceInfoScreenState extends ConsumerState<DeviceInfoScreen> {
                                 model: mergedModel.isNotEmpty ? mergedModel : 'غير محدد',
                                 notes: mergedNotes.isNotEmpty ? mergedNotes : problemDescription,
                                 imageBytes: imageBytes,
-                                locale: isRtl ? 'ar' : 'en',
+                                locale: lang,
                               );
 
                               if (context.mounted) {

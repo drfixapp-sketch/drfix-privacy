@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:dr_fix/core/localization/app_translations.dart';
 import 'package:dr_fix/presentation/screens/admin_review_screen.dart';
 import 'package:dr_fix/presentation/screens/welcome_screen.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
@@ -50,8 +51,8 @@ void main() async {
   try {
     final prefs = await SharedPreferences.getInstance();
     final savedCode = prefs.getString(_localePrefsKey);
-    if (savedCode == 'en' || savedCode == 'ar') {
-      initialLocale = Locale(savedCode!);
+    if (savedCode != null && AppTr.supportedCodes.contains(savedCode)) {
+      initialLocale = Locale(savedCode);
     }
   } catch (e) {
     debugPrint("Failed to load saved locale: $e");
@@ -84,12 +85,14 @@ class MyApp extends ConsumerWidget {
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF0F75BC)),
         useMaterial3: true,
-        fontFamily: currentLocale.languageCode == 'ar' ? 'Tajawal' : 'Roboto',
+        fontFamily: AppTr.fontFamilyFor(currentLocale.languageCode),
       ),
       locale: currentLocale,
       supportedLocales: const [
         Locale('ar'),
         Locale('en'),
+        Locale('ur'),
+        Locale('hi'),
       ],
       localizationsDelegates: const [
         GlobalMaterialLocalizations.delegate,
@@ -98,7 +101,8 @@ class MyApp extends ConsumerWidget {
         GlobalCustromLocalizationsDelegate(),
         AppLocalizationsDelegate(),
       ],
-      builder: (context, child) => HeadsUpNotificationOverlay(child: child!),
+      builder: (context, child) =>
+          HeadsUpNotificationOverlay(child: child ?? const SizedBox.shrink()),
       routes: {
         '/admin-review': (context) => const AdminReviewScreen(),
       },
@@ -125,7 +129,8 @@ class AppLocalizations {
   static const LocalizationsDelegate<AppLocalizations> delegate = AppLocalizationsDelegate();
 
   static AppLocalizations of(BuildContext context) {
-    return Localizations.of<AppLocalizations>(context, AppLocalizations)!;
+    return Localizations.of<AppLocalizations>(context, AppLocalizations) ??
+        AppLocalizations(const Locale('ar'));
   }
 
   String translate(String key) {
@@ -137,7 +142,7 @@ class AppLocalizationsDelegate extends LocalizationsDelegate<AppLocalizations> {
   const AppLocalizationsDelegate();
 
   @override
-  bool isSupported(Locale locale) => ['ar', 'en'].contains(locale.languageCode);
+  bool isSupported(Locale locale) => AppTr.supportedCodes.contains(locale.languageCode);
 
   @override
   Future<AppLocalizations> load(Locale locale) {

@@ -1,0 +1,23 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isAdmin() {
+      return request.auth != null &&
+        request.auth.token.email == 'drfixapp@gmail.com';
+    }
+
+    // صور المنتدى والأعطال: قراءة عامة، رفع صور فقط (< 5MB) للمسجلين، وحذف للأدمن فقط
+    match /forum_images/{fileName} {
+      allow read: if true;
+      allow create, update: if request.auth != null
+        && request.resource.size < 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+      allow delete: if isAdmin();
+    }
+
+    // رفض الوصول لأي مسار آخر افتراضياً
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

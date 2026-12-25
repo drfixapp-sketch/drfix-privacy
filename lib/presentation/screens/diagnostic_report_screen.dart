@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:dr_fix/core/localization/app_translations.dart';
 import 'package:dr_fix/main.dart';
 import 'package:dr_fix/presentation/widgets/custom_drawer.dart';
 import '../../data/models/diagnostic_report_model.dart';
@@ -54,6 +55,7 @@ class _DiagnosticReportViewState extends ConsumerState<DiagnosticReportView> {
         report: report,
         chatHistory: List<DiagnosticChatMessage>.from(_chatHistory),
         isRtl: isRtl,
+        langCode: ref.read(localeProvider).languageCode,
         sharePositionOrigin: shareOrigin,
       );
     } catch (e) {
@@ -121,6 +123,7 @@ class _DiagnosticReportViewState extends ConsumerState<DiagnosticReportView> {
         initialImages: List<String>.from(_attachedImages),
         chatHistory: _chatHistory,
         isRtl: isRtl,
+        langCode: ref.read(localeProvider).languageCode,
       ),
     );
     if (result != null && mounted) {
@@ -135,8 +138,16 @@ class _DiagnosticReportViewState extends ConsumerState<DiagnosticReportView> {
   void initState() {
     super.initState();
     if (widget.initialReport != null) {
+      activeReport = widget.initialReport;
       _localReport = widget.initialReport;
       _syncVerificationNodes(_localReport!);
+      final journey = ref.read(aiReportProvider);
+      if (journey.currentInspectionStep > 0) {
+        currentStepIndex = journey.currentInspectionStep;
+      }
+      if (journey.currentCauseIndex > 0) {
+        selectedCauseIndex = journey.currentCauseIndex;
+      }
     }
     // تهيئة STT لحقل إرسال الملاحظات للمساعد الذكي
     _speech.initialize(
@@ -163,19 +174,28 @@ class _DiagnosticReportViewState extends ConsumerState<DiagnosticReportView> {
     initializeOshaChecklist(rep.dynamicRiskQuestions);
   }
 
-  bool get _isRtl => ref.watch(localeProvider).languageCode == 'ar';
-  String _localeText(String ar, String en) => _isRtl ? ar : en;
+  bool get _isRtl => isRtlLocale(ref.watch(localeProvider));
+  String get _lang => ref.watch(localeProvider).languageCode;
+  String _localeText(String ar, String en, {String? ur, String? hi}) =>
+      AppTr.t(_lang, ar: ar, en: en, ur: ur ?? en, hi: hi ?? en);
 
   String _buildDiagnosticReportText(DiagnosticReportModel report, AIReportState journeyState) {
-    final localeState = ref.watch(localeProvider);
-    final isArabic = localeState.languageCode == 'ar';
+    final lang = ref.watch(localeProvider).languageCode;
 
-    final labelDevice = isArabic ? 'اسم الجهاز' : 'Device';
-    final labelProblem = isArabic ? 'وصف العطل' : 'Problem';
-    final labelSolution = isArabic ? 'خطوات الحل' : 'Solution';
+    final labelDevice = AppTr.t(lang, ar: 'اسم الجهاز', en: 'Device', ur: 'ڈیوائس کا نام', hi: 'डिवाइस का नाम');
+    final labelFault = AppTr.t(lang, ar: 'العطل الرئيسي', en: 'Primary Fault', ur: 'بنیادی خرابی', hi: 'मुख्य दोष');
+    final labelProblem = AppTr.t(lang, ar: 'وصف العطل', en: 'Problem', ur: 'خرابی کی تفصیل', hi: 'समस्या का विवरण');
+    final labelSolution = AppTr.t(lang, ar: 'خطوات الحل', en: 'Solution', ur: 'حل کے مراحل', hi: 'समाधान के चरण');
+
+    final String resolvedDeviceName = (report.deviceName?.trim().isNotEmpty == true)
+        ? report.deviceName!.trim()
+        : ((journeyState.deviceName?.trim().isNotEmpty == true)
+            ? journeyState.deviceName!.trim()
+            : report.primaryDiagnosis.faultName);
 
     final lines = <String>[
-      '$labelDevice: ${report.primaryDiagnosis.faultName}',
+      '$labelDevice: $resolvedDeviceName',
+      '$labelFault: ${report.primaryDiagnosis.faultName}',
       '$labelProblem: ${report.primaryDiagnosis.mechanicalExplanation}',
     ];
 
@@ -198,33 +218,42 @@ class _DiagnosticReportViewState extends ConsumerState<DiagnosticReportView> {
     final engineState = ref.watch(diagnosticEngineStateProvider);
     final journeyState = ref.watch(aiReportProvider);
     final localeState = ref.watch(localeProvider);
-    final bool isRtl = localeState.languageCode == 'ar';
-    final String appBarTitle = isRtl ? 'نتيجة التشخيص الذكي' : 'Smart Diagnosis Result';
-        final String emptyWarningText = isRtl ? '⚠️ تنبيه فني: لم يتم تسجيل مدخلات التشخيص أو تفاصيل العطل في الصفحة السابقة. يرجى إدخال تفاصيل المشكلة أدناه لبدء التشخيص.' : '⚠️ Technical alert: diagnostics input or fault details were not recorded on the previous page. Please enter your problem details in the inquiry field below to start.';
-    final String partsTitle = isRtl ? 'المكونات المشتبه بها:' : 'Suspected components:';
-    final String noPartsText = isRtl ? 'لا توجد قطع غيار محددة.' : 'No parts specified.';
-    final String causesTitle = isRtl ? 'الأسباب المحتملة:' : 'Potential causes:';
-    final String noCausesText = isRtl ? 'لا توجد أسباب محددة.' : 'No specific causes specified.';
-    final String stepsTitle = isRtl ? 'خطوات الفحص:' : 'Inspection steps:';
-    final String viewAllStepsLabel = isRtl ? 'تصفح جميع خطوات الفحص' : 'Browse all inspection steps';
-    final String noStepsText = isRtl ? 'لا توجد خطوات متاحة.' : 'No steps available.';
-    final String previousButtonLabel = isRtl ? 'السابق' : 'Previous';
-    final String nextButtonLabel = isRtl ? 'التالي' : 'Next';
- 
-    final String listeningHint = isRtl ? 'جاري الاستماع...' : 'Listening...';
-    final String feedbackHint = isRtl ? 'اكتب ملاحظاتك هنا...' : 'Type your feedback here...';
-    final String sendFeedbackLabel = isRtl ? '💬 اسأل المساعد الذكي' : '💬 Ask Smart Assistant';
-    final String maintainButtonLabel = isRtl ? 'كيف تحافظ على المعدة؟ 💡' : 'How to maintain the machine? 💡';
-    final String newJourneyButtonLabel = isRtl ? 'ابدأ رحلة جديدة 🔄' : 'Start a new journey 🔄';
-    final String oshaTitle = isRtl ? '⚠️ تقييم السلامة قبل البدء' : '⚠️ Safety Assessment Before Starting';
-    final String oshaNoRisksText = isRtl ? 'لا توجد مخاطر محددة حالياً.' : 'No specific risks at this time.';
-    final String footerButtonLabel = isRtl ? 'المساعدة بالبحث عن قطع الغيار وشركات الصيانة 🛒' : 'Help find parts and service companies 🛒';
+    final String lang = localeState.languageCode;
+    final bool isRtl = isRtlLocale(localeState);
+    final String appBarTitle = AppTr.t(lang, ar: 'نتيجة التشخيص الذكي', en: 'Smart Diagnosis Result', ur: 'سمارٹ تشخیص کا نتیجہ', hi: 'स्मार्ट निदान परिणाम');
+    final String emptyWarningText = AppTr.t(
+      lang,
+      ar: '⚠️ تنبيه فني: لم يتم تسجيل مدخلات التشخيص أو تفاصيل العطل في الصفحة السابقة. يرجى إدخال تفاصيل المشكلة أدناه لبدء التشخيص.',
+      en: '⚠️ Technical alert: diagnostics input or fault details were not recorded on the previous page. Please enter your problem details in the inquiry field below to start.',
+      ur: '⚠️ فنی انتباہ: پچھلے صفحے پر تشخیصی تفصیلات درج نہیں کی گئیں۔ شروع کرنے کے لیے نیچے مسئلے کی تفصیل درج کریں۔',
+      hi: '⚠️ तकनीकी चेतावनी: पिछले पृष्ठ पर निदान विवरण दर्ज नहीं किए गए थे। शुरू करने के लिए नीचे समस्या का विवरण दर्ज करें।',
+    );
+    final String partsTitle = AppTr.t(lang, ar: 'المكونات المشتبه بها:', en: 'Suspected components:', ur: 'مشتبہ پرزہ جات:', hi: 'संदिग्ध घटक:');
+    final String noPartsText = AppTr.t(lang, ar: 'لا توجد قطع غيار محددة.', en: 'No parts specified.', ur: 'کوئی پرزہ متعین نہیں۔', hi: 'कोई पुर्जा निर्दिष्ट नहीं है।');
+    final String causesTitle = AppTr.t(lang, ar: 'الأسباب المحتملة:', en: 'Potential causes:', ur: 'ممکنہ اسباب:', hi: 'संभावित कारण:');
+    final String noCausesText = AppTr.t(lang, ar: 'لا توجد أسباب محددة.', en: 'No specific causes specified.', ur: 'کوئی خاص سبب متعین نہیں۔', hi: 'कोई विशिष्ट कारण निर्दिष्ट नहीं।');
+    final String stepsTitle = AppTr.t(lang, ar: 'خطوات الفحص:', en: 'Inspection steps:', ur: 'معائنہ کے مراحل:', hi: 'निरीक्षण के चरण:');
+    final String viewAllStepsLabel = AppTr.t(lang, ar: 'تصفح جميع خطوات الفحص', en: 'Browse all inspection steps', ur: 'تمام مراحل دیکھیں', hi: 'सभी निरीक्षण चरण देखें');
+    final String noStepsText = AppTr.t(lang, ar: 'لا توجد خطوات متاحة.', en: 'No steps available.', ur: 'کوئی مراحل دستیاب نہیں۔', hi: 'कोई चरण उपलब्ध नहीं।');
+    final String previousButtonLabel = AppTr.t(lang, ar: 'السابق', en: 'Previous', ur: 'پچھلا', hi: 'पिछला');
+    final String nextButtonLabel = AppTr.t(lang, ar: 'التالي', en: 'Next', ur: 'اگلا', hi: 'अगला');
 
-    final String dialogAllStepsTitle = isRtl ? 'جميع خطوات الفحص' : 'All inspection steps';
-    final String dialogCloseLabel = isRtl ? 'إغلاق' : 'Close';
+    final String listeningHint = AppTr.t(lang, ar: 'جاري الاستماع...', en: 'Listening...', ur: 'سن رہا ہے...', hi: 'सुन रहा है...');
+    final String feedbackHint = AppTr.t(lang, ar: 'اكتب ملاحظاتك هنا...', en: 'Type your feedback here...', ur: 'اپنے ملاحظات یہاں لکھیں...', hi: 'अपनी टिप्पणी यहाँ लिखें...');
+    final String sendFeedbackLabel = AppTr.t(lang, ar: '💬 اسأل المساعد الذكي', en: '💬 Ask Smart Assistant', ur: '💬 اسمارٹ اسسٹنٹ سے پوچھیں', hi: '💬 स्मार्ट सहायक से पूछें');
+    final String maintainButtonLabel = AppTr.t(lang, ar: 'كيف تحافظ على المعدة؟ 💡', en: 'How to maintain the machine? 💡', ur: 'مشین کی دیکھ بھال کیسے کریں؟ 💡', hi: 'मशीन का रखरखाव कैसे करें? 💡');
+    final String newJourneyButtonLabel = AppTr.t(lang, ar: 'ابدأ رحلة جديدة 🔄', en: 'Start a new journey 🔄', ur: 'نیا معائنہ شروع کریں 🔄', hi: 'नई यात्रा शुरू करें 🔄');
+    final String oshaTitle = AppTr.t(lang, ar: '⚠️ تقييم السلامة قبل البدء', en: '⚠️ Safety Assessment Before Starting', ur: '⚠️ شروع کرنے سے پہلے حفاظتی جائزہ', hi: '⚠️ शुरू करने से पहले सुरक्षा मूल्यांकन');
+    final String oshaNoRisksText = AppTr.t(lang, ar: 'لا توجد مخاطر محددة حالياً.', en: 'No specific risks at this time.', ur: 'فی الحال کوئی خاص خطرہ نہیں۔', hi: 'इस समय कोई विशिष्ट जोखिम नहीं।');
+    final String footerButtonLabel = AppTr.t(lang, ar: 'المساعدة بالبحث عن قطع الغيار وشركات الصيانة 🛒', en: 'Help find parts and service companies 🛒', ur: 'پرزہ جات اور سروس کمپنیاں تلاش کریں 🛒', hi: 'पुर्जे और सेवा कंपनियां खोजने में मदद 🛒');
+
+    final String dialogAllStepsTitle = AppTr.t(lang, ar: 'جميع خطوات الفحص', en: 'All inspection steps', ur: 'معائنہ کے تمام مراحل', hi: 'सभी निरीक्षण चरण');
+    final String dialogCloseLabel = AppTr.t(lang, ar: 'إغلاق', en: 'Close', ur: 'بند کریں', hi: 'बंद करें');
     // debug prints حُذفت في Phase 6
 
-    if (engineState is AsyncData && engineState.value != null) {
+    if (widget.initialReport != null) {
+      activeReport = widget.initialReport;
+    } else if (engineState is AsyncData && engineState.value != null) {
       if (activeReport == null || activeReport != engineState.value) {
         activeReport = engineState.value;
         // activeReport set
@@ -478,7 +507,7 @@ class _DiagnosticReportViewState extends ConsumerState<DiagnosticReportView> {
                   children: [
                     // INJECT ADVISORY NOTIFICATION OR LOADING
                     if (engineState.isLoading)
-                      EngineeringDiagnosisLoadingView(isRtl: isRtl),
+                      EngineeringDiagnosisLoadingView(isRtl: isRtl, langCode: lang),
 
                      if (isInsufficientData) ...[
                       const SizedBox(height: 12),
@@ -949,7 +978,7 @@ class _DiagnosticReportViewState extends ConsumerState<DiagnosticReportView> {
                       width: double.infinity,
                       child: ElevatedButton.icon(
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.indigo,
+                          backgroundColor: const Color(0xFF0F75BC),
                           foregroundColor: Colors.white,
                           padding: const EdgeInsets.symmetric(vertical: 12),
                         ),
@@ -974,7 +1003,7 @@ class _DiagnosticReportViewState extends ConsumerState<DiagnosticReportView> {
                         Expanded(
                           child: ElevatedButton.icon(
                             style: ElevatedButton.styleFrom(
-                              backgroundColor: Colors.teal.shade600,
+                              backgroundColor: const Color(0xFF1988D8),
                               foregroundColor: Colors.white,
                               padding: const EdgeInsets.symmetric(vertical: 12),
                             ),
@@ -983,7 +1012,12 @@ class _DiagnosticReportViewState extends ConsumerState<DiagnosticReportView> {
                             onPressed: () {
                               Navigator.push(
                                 context,
-                                MaterialPageRoute(builder: (context) => PreventativeMaintenanceScreen(faultName: primary.faultName)),
+                                MaterialPageRoute(
+                                  builder: (context) => PreventativeMaintenanceScreen(
+                                    faultName: primary.faultName,
+                                    report: safeReport,
+                                  ),
+                                ),
                               );
                             },
                           ),
@@ -992,7 +1026,7 @@ class _DiagnosticReportViewState extends ConsumerState<DiagnosticReportView> {
                         Expanded(
                           child: ElevatedButton.icon(
                             style: ElevatedButton.styleFrom(
-                              backgroundColor: Colors.blueGrey.shade700,
+                              backgroundColor: const Color(0xFF0F75BC),
                               foregroundColor: Colors.white,
                               padding: const EdgeInsets.symmetric(vertical: 12),
                             ),
@@ -1040,7 +1074,7 @@ class _DiagnosticReportViewState extends ConsumerState<DiagnosticReportView> {
                         icon: const Icon(Icons.shopping_cart, size: 18),
                         label: Text(footerButtonLabel, style: const TextStyle(fontSize: 12)),
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.blue.shade800,
+                          backgroundColor: const Color(0xFF0F75BC),
                           foregroundColor: Colors.white,
                           padding: const EdgeInsets.symmetric(vertical: 14),
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),

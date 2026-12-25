@@ -3,6 +3,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter/foundation.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
+import 'package:dr_fix/core/localization/app_translations.dart';
 import '../../data/models/diagnostic_report_model.dart';
 import '../../data/network/ai_api_service.dart';
 import 'stt_helper.dart';
@@ -39,6 +40,7 @@ class ContextualDiagnosticChatSheet extends StatefulWidget {
   final List<String> initialImages;
   final List<DiagnosticChatMessage> chatHistory;
   final bool isRtl;
+  final String? langCode;
   final String? customSystemPrompt;
   final String? customHeaderTitle;
   final String? trackSuffix;
@@ -50,6 +52,7 @@ class ContextualDiagnosticChatSheet extends StatefulWidget {
     this.initialImages = const [],
     this.chatHistory = const [],
     required this.isRtl,
+    this.langCode,
     this.customSystemPrompt,
     this.customHeaderTitle,
     this.trackSuffix,
@@ -70,6 +73,8 @@ class _ContextualDiagnosticChatSheetState extends State<ContextualDiagnosticChat
   bool _speechAvailable = false;
   bool _isListening = false;
 
+  String get _lang => widget.langCode ?? (widget.isRtl ? 'ar' : 'en');
+
   @override
   void initState() {
     super.initState();
@@ -78,9 +83,13 @@ class _ContextualDiagnosticChatSheetState extends State<ContextualDiagnosticChat
     // إضافة رسالة ترحيبية استرشادية أولى إن كانت المحادثة فارغة
     if (_messages.isEmpty) {
       _messages.add(DiagnosticChatMessage(
-        text: widget.isRtl
-            ? 'مرحباً بك! أنا مستشارك الهندسي الذكي لهذا العطل. يمكنك سؤالي عن تفاصيل الفحص، أسباب العطل، أو كيفية قياس القطع المشتبه بها.'
-            : 'Welcome! I am your AI engineering assistant for this fault. Ask me anything about inspection steps, fault causes, or testing suspected components.',
+        text: AppTr.t(
+          _lang,
+          ar: 'مرحباً بك! أنا مستشارك الهندسي الذكي لهذا العطل. يمكنك سؤالي عن تفاصيل الفحص، أسباب العطل، أو كيفية قياس القطع المشتبه بها.',
+          en: 'Welcome! I am your AI engineering assistant for this fault. Ask me anything about inspection steps, fault causes, or testing suspected components.',
+          ur: 'خوش آمدید! میں اس خرابی کے لیے آپ کا سمارٹ انجینئرنگ اسسٹنٹ ہوں۔ آپ مجھ سے معائنہ، اسباب یا پرزہ جات کی جانچ کے بارے میں پوچھ سکتے ہیں۔',
+          hi: 'स्वागत है! मैं इस दोष के लिए आपका स्मार्ट इंजीनियरिंग सहायक हूँ। आप मुझसे निरीक्षण, कारणों या पुर्जों की जांच के बारे में पूछ सकते हैं।',
+        ),
         isUser: false,
         timestamp: DateTime.now(),
       ));
@@ -168,9 +177,13 @@ class _ContextualDiagnosticChatSheetState extends State<ContextualDiagnosticChat
       if (mounted) {
         setState(() {
           _messages.add(DiagnosticChatMessage(
-            text: widget.isRtl
-                ? 'تعذر الاتصال بالمساعد الذكي حالياً. يرجى التحقق من اتصال الإنترنت والمحاولة ثانية.'
-                : 'Unable to reach the assistant right now. Please check your network and try again.',
+            text: AppTr.t(
+              _lang,
+              ar: 'تعذر الاتصال بالمساعد الذكي حالياً. يرجى التحقق من اتصال الإنترنت والمحاولة ثانية.',
+              en: 'Unable to reach the assistant right now. Please check your network and try again.',
+              ur: 'فی الحال اسمارٹ اسسٹنٹ سے رابطہ نہیں ہو سکا۔ انٹرنیٹ چیک کریں اور دوبارہ کوشش کریں۔',
+              hi: 'अभी स्मार्ट सहायक से संपर्क नहीं हो सका। इंटरनेट जांचें और पुनः प्रयास करें।',
+            ),
             isUser: false,
             timestamp: DateTime.now(),
           ));
@@ -212,7 +225,7 @@ class _ContextualDiagnosticChatSheetState extends State<ContextualDiagnosticChat
 1. أجب عن استفسار الفني باختصار ودقة هندسية عالية وبشكل مباشر ومفيد ميدانياً.
 2. ركز على إجراءات السلامة وقيم القياس المعيارية وطرق فحص المكونات.
 3. اكتب الرد بنص عادي ومنظم (Markdown)، ولا تُرجع أي كود JSON نهائياً.
-4. اللغة: ${widget.isRtl ? 'اللغة العربية التقنية' : 'English'}.
+4. اللغة: ${AppTr.t(_lang, ar: 'اللغة العربية التقنية', en: 'English', ur: 'Urdu (اردو)', hi: 'Hindi (हिन्दी)')}.
 ''';
 
     final List<Map<String, String>> messages = [
@@ -400,7 +413,7 @@ class _ContextualDiagnosticChatSheetState extends State<ContextualDiagnosticChat
                                 ),
                                 const SizedBox(width: 10),
                                 Text(
-                                  isRtl ? 'جاري التفكير وصياغة التوصية...' : 'Thinking...',
+                                  AppTr.t(_lang, ar: 'جاري التفكير وصياغة التوصية...', en: 'Thinking...', ur: 'سوچ رہا ہے...', hi: 'सोच रहा है...'),
                                   style: const TextStyle(fontSize: 12, color: Color(0xFF64748B), fontFamily: 'Tajawal'),
                                 ),
                               ],

@@ -3,8 +3,10 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:dr_fix/core/localization/app_translations.dart';
 import 'package:dr_fix/main.dart';
 import 'package:dr_fix/presentation/providers/auth_provider.dart';
+import 'package:dr_fix/presentation/widgets/language_selector_sheet.dart';
 import 'package:dr_fix/presentation/screens/comprehensive_design_screen.dart';
 import 'package:dr_fix/presentation/screens/engineering_consultations_screen.dart';
 import 'package:dr_fix/presentation/screens/engineering_projects_screen.dart';
@@ -103,7 +105,7 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen>
     );
   }
 
-  void _showLegalDisclaimer(BuildContext context, bool isRtl) {
+  void _showLegalDisclaimer(BuildContext context, String lang, bool isRtl) {
     final colorScheme = Theme.of(context).colorScheme;
     showModalBottomSheet(
       context: context,
@@ -126,9 +128,13 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen>
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        isRtl
-                            ? 'شروط الاستخدام وإخلاء المسؤولية القانونية'
-                            : 'Terms of Use & Legal Disclaimer',
+                        AppTr.t(
+                          lang,
+                          ar: 'شروط الاستخدام وإخلاء المسؤولية القانونية',
+                          en: 'Terms of Use & Legal Disclaimer',
+                          ur: 'استعمال کی شرائط اور قانونی دستبرداری',
+                          hi: 'उपयोग की शर्तें और कानूनी अस्वीकरण',
+                        ),
                         style: TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.bold,
@@ -140,9 +146,13 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen>
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  isRtl
-                      ? 'تطبيق Dr Fix يقدم تشخيصات هندسية وإرشادات ميكانيكية مدعومة بالذكاء الاصطناعي لأغراض مساعدة الفنيين وتسهيل الصيانة فقط. هذا التطبيق ليس بديلاً عن الفحص الفني المعتمد والمطابق لمعايير السلامة الصناعية والمصنعية، ويتحمل الفني أو المستخدم المسؤولية الكاملة عن أي عمليات فحص أو صيانة أو تركيب ميداني.'
-                      : 'Dr Fix provides AI-powered engineering diagnostics and mechanical guides for technician assistance and troubleshooting purposes only. This app is not a substitute for certified technical inspection matching official factory safety standards. The technician or user bears full responsibility for any field inspection, maintenance, or installation.',
+                  AppTr.t(
+                    lang,
+                    ar: 'تطبيق Dr Fix يقدم تشخيصات هندسية وإرشادات ميكانيكية مدعومة بالذكاء الاصطناعي لأغراض مساعدة الفنيين وتسهيل الصيانة فقط. هذا التطبيق ليس بديلاً عن الفحص الفني المعتمد والمطابق لمعايير السلامة الصناعية والمصنعية، ويتحمل الفني أو المستخدم المسؤولية الكاملة عن أي عمليات فحص أو صيانة أو تركيب ميداني.',
+                    en: 'Dr Fix provides AI-powered engineering diagnostics and mechanical guides for technician assistance and troubleshooting purposes only. This app is not a substitute for certified technical inspection matching official factory safety standards. The technician or user bears full responsibility for any field inspection, maintenance, or installation.',
+                    ur: 'Dr Fix تکنیکی ماہرین کی مدد کے لیے AI پر مبنی انجینئرنگ تشخیص اور دیکھ بھال کی رہنمائی فراہم کرتا ہے۔ یہ ایپ سرکاری حفاظتی معیارات کے مطابق مستند فنی معائنے کا متبادل نہیں ہے، اور فیلڈ میں کسی بھی معائنے یا مرمت کی مکمل ذمہ داری صارف یا ٹیکنیشن پر عائد ہوتی ہے۔',
+                    hi: 'Dr Fix तकनीशियनों की सहायता के लिए AI-आधारित इंजीनियरिंग निदान और रखरखाव मार्गदर्शन प्रदान करता है। यह ऐप आधिकारिक सुरक्षा मानकों के अनुरूप प्रमाणित तकनीकी निरीक्षण का विकल्प नहीं है, और किसी भी फील्ड निरीक्षण या मरम्मत की पूरी जिम्मेदारी उपयोगकर्ता या तकनीशियन की होती है।',
+                  ),
                   style: TextStyle(
                     fontSize: 12.5,
                     color: colorScheme.onSurfaceVariant,
@@ -161,7 +171,8 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen>
   @override
   Widget build(BuildContext context) {
     final localeState = ref.watch(localeProvider);
-    final bool isRtl = localeState.languageCode == 'ar';
+    final String lang = localeState.languageCode;
+    final bool isRtl = isRtlLocale(localeState);
     final authState = ref.watch(authProvider);
     final statsAsync = ref.watch(platformStatsProvider);
     final colorScheme = Theme.of(context).colorScheme;
@@ -171,7 +182,7 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen>
         !authState.user!.isGuest;
     final String userDisplayName = (authState.user?.displayName?.trim().isNotEmpty ?? false)
         ? authState.user!.displayName!.trim()
-        : (authState.user?.email ?? (isRtl ? 'حسابي' : 'My Account'));
+        : (authState.user?.email ?? AppTr.t(lang, ar: 'حسابي', en: 'My Account', ur: 'میرا اکاؤنٹ', hi: 'मेरा खाता'));
 
     final PlatformStats stats = statsAsync.valueOrNull ?? PlatformStats.defaults;
 
@@ -189,27 +200,28 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen>
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     // 1. الهوية العلوية
-                    _buildBrandHeader(isRtl, colorScheme),
+                    _buildBrandHeader(lang, colorScheme),
                     const SizedBox(height: 20),
 
                     // 2. بطاقة المسار الأساسي (عرض كامل في الأعلى)
-                    _buildPrimaryDiagnosticCard(isRtl, colorScheme),
+                    _buildPrimaryDiagnosticCard(lang, colorScheme),
                     const SizedBox(height: 16),
 
                     // 3. شبكة المسارات الأربعة الإضافية (2×2 متجاوبة)
-                    _buildSecondaryTracksGrid(isRtl, colorScheme),
+                    _buildSecondaryTracksGrid(lang, colorScheme),
                     const SizedBox(height: 16),
 
                     // 4. بطاقتا المجتمع والاستراحة في صف أفقي مدمج ومتجاوب
-                    _buildCommunityAndLoungeRow(isRtl, colorScheme),
+                    _buildCommunityAndLoungeRow(lang, isRtl, colorScheme),
                     const SizedBox(height: 16),
 
                     // 5. شريط الإحصائيات الموحد
-                    _buildUnifiedStatsBar(isRtl, colorScheme, stats),
+                    _buildUnifiedStatsBar(lang, colorScheme, stats),
                     const SizedBox(height: 20),
 
                     // 6. أزرار الدخول (اختصار الجلسة المسجلة + المتابعة كضيف + الدخول/التسجيل)
                     _buildAuthActions(
+                      lang: lang,
                       isRtl: isRtl,
                       colorScheme: colorScheme,
                       hasRegisteredSession: hasRegisteredSession,
@@ -218,7 +230,7 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen>
                     const SizedBox(height: 18),
 
                     // 7. التذييل (إخلاء المسؤولية + تبديل اللغة)
-                    _buildFooter(isRtl, colorScheme),
+                    _buildFooter(lang, isRtl, colorScheme),
                   ],
                 ),
               ),
@@ -281,7 +293,7 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen>
     );
   }
 
-  Widget _buildBrandHeader(bool isRtl, ColorScheme colorScheme) {
+  Widget _buildBrandHeader(String lang, ColorScheme colorScheme) {
     return FadeTransition(
       opacity: _fadeAnimation,
       child: ScaleTransition(
@@ -306,9 +318,13 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen>
             ),
             const SizedBox(height: 12),
             Text(
-              isRtl
-                  ? 'Dr Fix - منصتك الهندسية المتكاملة'
-                  : 'Dr Fix - Your Integrated Engineering Platform',
+              AppTr.t(
+                lang,
+                ar: 'Dr Fix - منصتك الهندسية المتكاملة',
+                en: 'Dr Fix - Your Integrated Engineering Platform',
+                ur: 'Dr Fix - آپ کا مربوط انجینئرنگ پلیٹ فارم',
+                hi: 'Dr Fix - आपका एकीकृत इंजीनियरिंग प्लेटफॉर्म',
+              ),
               textAlign: TextAlign.center,
               style: const TextStyle(
                 fontSize: 22,
@@ -319,9 +335,13 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen>
             ),
             const SizedBox(height: 6),
             Text(
-              isRtl
-                  ? 'بوابة ذكية تجمع تشخيص الأعطال، الورش التخصصية، التصميم، والمشاريع في مكان واحد'
-                  : 'A smart gateway uniting fault diagnostics, specialized workshops, design, and engineering projects',
+              AppTr.t(
+                lang,
+                ar: 'بوابة ذكية تجمع تشخيص الأعطال، الورش التخصصية، التصميم، والمشاريع في مكان واحد',
+                en: 'A smart gateway uniting fault diagnostics, specialized workshops, design, and engineering projects',
+                ur: 'ایک سمارٹ گیٹ وے جو خرابیوں کی تشخیص، ورکشاپس، ڈیزائن اور انجینئرنگ پروجیکٹس کو یکجا کرتا ہے',
+                hi: 'एक स्मार्ट गेटवे जो फॉल्ट डायग्नोस्टिक्स, विशेष वर्कशॉप, डिज़ाइन और इंजीनियरिंग प्रोजेक्ट्स को एक साथ लाता है',
+              ),
               textAlign: TextAlign.center,
               style: const TextStyle(
                 fontSize: 12.5,
@@ -336,7 +356,7 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen>
     );
   }
 
-  Widget _buildPrimaryDiagnosticCard(bool isRtl, ColorScheme colorScheme) {
+  Widget _buildPrimaryDiagnosticCard(String lang, ColorScheme colorScheme) {
     return _InteractivePortalCard(
       accentColor: _brandBlue,
       backgroundColor: Colors.white,
@@ -370,9 +390,13 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen>
                       children: [
                         Expanded(
                           child: Text(
-                            isRtl
-                                ? '1. الصيانة والتشخيص'
-                                : '1. Maintenance & Diagnostics',
+                            AppTr.t(
+                              lang,
+                              ar: '1. الصيانة والتشخيص',
+                              en: '1. Maintenance & Diagnostics',
+                              ur: '1. دیکھ بھال اور تشخیص',
+                              hi: '1. रखरखाव और निदान',
+                            ),
                             textAlign: TextAlign.start,
                             style: const TextStyle(
                               fontSize: 16,
@@ -383,7 +407,7 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen>
                         ),
                         const SizedBox(width: 8),
                         _StatusBadge(
-                          label: isRtl ? 'متاح الآن' : 'Available Now',
+                          label: AppTr.t(lang, ar: 'متاح الآن', en: 'Available Now', ur: 'دستیاب ہے', hi: 'उपलब्ध है'),
                           color: const Color(0xFF047857),
                           backgroundColor: const Color(0xFFD1FAE5),
                         ),
@@ -391,9 +415,13 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen>
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      isRtl
-                          ? 'تشخيص الأعطال بالذكاء الاصطناعي والصور والصوت مع تقارير فنية وإرشادات سلامة معتمدة.'
-                          : 'AI-powered fault diagnostics via text, images, and voice with technical reports and safety alerts.',
+                      AppTr.t(
+                        lang,
+                        ar: 'تشخيص الأعطال بالذكاء الاصطناعي والصور والصوت مع تقارير فنية وإرشادات سلامة معتمدة.',
+                        en: 'AI-powered fault diagnostics via text, images, and voice with technical reports and safety alerts.',
+                        ur: 'متن، تصاویر اور آواز کے ذریعے AI سے خرابیوں کی تشخیص، فنی رپورٹس اور حفاظتی ہدایات کے ساتھ۔',
+                        hi: 'टेक्स्ट, फोटो और आवाज़ के माध्यम से AI-आधारित फॉल्ट निदान, तकनीकी रिपोर्ट और सुरक्षा अलर्ट के साथ।',
+                      ),
                       textAlign: TextAlign.start,
                       style: const TextStyle(
                         fontSize: 12,
@@ -410,7 +438,7 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen>
           _buildGradientPrimaryButton(
             onPressed: () => _navigateTo(const HomeScreen()),
             icon: Icons.play_arrow_rounded,
-            label: isRtl ? 'ابدأ التشخيص' : 'Start Diagnostics',
+            label: AppTr.t(lang, ar: 'ابدأ التشخيص', en: 'Start Diagnostics', ur: 'تشخیص شروع کریں', hi: 'निदान शुरू करें'),
             height: 46,
             fontSize: 14,
           ),
@@ -419,56 +447,73 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen>
     );
   }
 
-  Widget _buildSecondaryTracksGrid(bool isRtl, ColorScheme colorScheme) {
+  Widget _buildSecondaryTracksGrid(String lang, ColorScheme colorScheme) {
+    final avail = AppTr.t(lang, ar: 'متاح الآن', en: 'Available Now', ur: 'دستیاب ہے', hi: 'उपलब्ध है');
     final cards = [
       _TrackCardData(
-        title: isRtl ? '2. ورشة لف المحركات' : '2. Motor Rewinding Workshop',
-        subtitle: isRtl
-            ? 'حسابات اللف، الأقطاب، وبيانات الموتورات الكهربائية.'
-            : 'Winding calculations, poles, and electric motor specs.',
-        badgeLabel: isRtl ? 'متاح الآن' : 'Available Now',
+        title: AppTr.t(lang, ar: '2. ورشة لف المحركات', en: '2. Motor Rewinding Workshop', ur: '2. موٹر ریوائنڈنگ ورکشاپ', hi: '2. मोटर रिवाइंडिंग वर्कशॉप'),
+        subtitle: AppTr.t(
+          lang,
+          ar: 'حسابات اللف، الأقطاب، وبيانات الموتورات الكهربائية.',
+          en: 'Winding calculations, poles, and electric motor specs.',
+          ur: 'وائنڈنگ حسابات، پولز اور الیکٹرک موٹر کا ڈیٹا۔',
+          hi: 'वाइंडिंग गणना, पोल और इलेक्ट्रिक मोटर डेटा।',
+        ),
+        badgeLabel: avail,
         badgeColor: const Color(0xFF047857),
         badgeBg: const Color(0xFFD1FAE5),
-        buttonLabel: isRtl ? 'افتح الورشة الآن' : 'Open Workshop',
+        buttonLabel: AppTr.t(lang, ar: 'افتح الورشة الآن', en: 'Open Workshop', ur: 'ورکشاپ کھولیں', hi: 'वर्कशॉप खोलें'),
         icon: Icons.settings_suggest_rounded,
         accentColor: const Color(0xFF0284C7),
         onPressed: () => _navigateTo(const MotorRewindingScreen()),
       ),
       _TrackCardData(
-        title: isRtl ? '3. التصميم الهندسي الشامل' : '3. Engineering Design',
-        subtitle: isRtl
-            ? 'مخططات، مواصفات، ومراجعة التصميمات الفنية.'
-            : 'Schematics, specifications, and technical design review.',
-        badgeLabel: isRtl ? 'متاح الآن' : 'Available Now',
+        title: AppTr.t(lang, ar: '3. التصميم الهندسي الشامل', en: '3. Engineering Design', ur: '3. جامع انجینئرنگ ڈیزائن', hi: '3. व्यापक इंजीनियरिंग डिज़ाइन'),
+        subtitle: AppTr.t(
+          lang,
+          ar: 'مخططات، مواصفات، ومراجعة التصميمات الفنية.',
+          en: 'Schematics, specifications, and technical design review.',
+          ur: 'نقشے، تصریحات اور فنی ڈیزائن کا جائزہ۔',
+          hi: 'योजनाएं, विनिर्देश और तकनीकी डिज़ाइन समीक्षा।',
+        ),
+        badgeLabel: avail,
         badgeColor: const Color(0xFF047857),
         badgeBg: const Color(0xFFD1FAE5),
-        buttonLabel: isRtl ? 'افتح الاستوديو الآن' : 'Open Design Studio',
+        buttonLabel: AppTr.t(lang, ar: 'افتح الاستوديو الآن', en: 'Open Design Studio', ur: 'اسٹوڈیو کھولیں', hi: 'डिज़ाइन स्टूडियो खोलें'),
         icon: Icons.architecture_rounded,
         accentColor: const Color(0xFF7C3AED),
         onPressed: () => _navigateTo(const ComprehensiveDesignScreen()),
       ),
       _TrackCardData(
-        title: isRtl ? '4. المشاريع الهندسية' : '4. Engineering Projects',
-        subtitle: isRtl
-            ? 'تخطيط، جداول كميات، ومتابعة تنفيذ المشاريع.'
-            : 'Planning, BOQ estimation, and project execution.',
-        badgeLabel: isRtl ? 'متاح الآن' : 'Available Now',
+        title: AppTr.t(lang, ar: '4. المشاريع الهندسية', en: '4. Engineering Projects', ur: '4. انجینئرنگ پروجیکٹس', hi: '4. इंजीनियरिंग प्रोजेक्ट्स'),
+        subtitle: AppTr.t(
+          lang,
+          ar: 'تخطيط، جداول كميات، ومتابعة تنفيذ المشاريع.',
+          en: 'Planning, BOQ estimation, and project execution.',
+          ur: 'منصوبہ بندی، BOQ تخمینہ اور عملدرآمد کی نگرانی۔',
+          hi: 'योजना, BOQ अनुमान और प्रोजेक्ट निष्पादन।',
+        ),
+        badgeLabel: avail,
         badgeColor: const Color(0xFF047857),
         badgeBg: const Color(0xFFD1FAE5),
-        buttonLabel: isRtl ? 'افتح المشاريع الآن' : 'Open Projects',
+        buttonLabel: AppTr.t(lang, ar: 'افتح المشاريع الآن', en: 'Open Projects', ur: 'پروجیکٹس کھولیں', hi: 'प्रोजेक्ट्स खोलें'),
         icon: Icons.precision_manufacturing_rounded,
         accentColor: const Color(0xFF4F46E5),
         onPressed: () => _navigateTo(const EngineeringProjectsScreen()),
       ),
       _TrackCardData(
-        title: isRtl ? '5. الاستشارات الهندسية' : '5. Engineering Consultations',
-        subtitle: isRtl
-            ? 'استشارات هندسية مجانية وتطوع الخبراء لمساعدتك.'
-            : 'Free engineering consultations & volunteer experts.',
-        badgeLabel: isRtl ? 'متاح الآن' : 'Available Now',
+        title: AppTr.t(lang, ar: '5. الاستشارات الهندسية', en: '5. Engineering Consultations', ur: '5. انجینئرنگ مشاورت', hi: '5. इंजीनियरिंग परामर्श'),
+        subtitle: AppTr.t(
+          lang,
+          ar: 'استشارات هندسية مجانية وتطوع الخبراء لمساعدتك.',
+          en: 'Free engineering consultations & volunteer experts.',
+          ur: 'مفت انجینئرنگ مشورے اور ماہرین کی معاونت۔',
+          hi: 'निःशुल्क इंजीनियरिंग परामर्श और विशेषज्ञ सहायता।',
+        ),
+        badgeLabel: avail,
         badgeColor: const Color(0xFF047857),
         badgeBg: const Color(0xFFD1FAE5),
-        buttonLabel: isRtl ? 'اطلب استشارة / تطوع' : 'Consult / Volunteer',
+        buttonLabel: AppTr.t(lang, ar: 'اطلب استشارة / تطوع', en: 'Consult / Volunteer', ur: 'مشورہ / رضاکار', hi: 'परामर्श / स्वयंसेवक'),
         icon: Icons.support_agent_rounded,
         accentColor: const Color(0xFF059669),
         onPressed: () => _navigateTo(const EngineeringConsultationsScreen()),
@@ -593,7 +638,7 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen>
     );
   }
 
-  Widget _buildCommunityAndLoungeRow(bool isRtl, ColorScheme colorScheme) {
+  Widget _buildCommunityAndLoungeRow(String lang, bool isRtl, ColorScheme colorScheme) {
     final forumCard = _InteractivePortalCard(
       accentColor: Colors.orange,
       backgroundColor: Colors.white,
@@ -617,7 +662,7 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen>
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         Text(
-                          isRtl ? 'مجتمع Dr. Fix' : 'Dr. Fix Community',
+                          AppTr.t(lang, ar: 'مجتمع Dr. Fix', en: 'Dr. Fix Community', ur: 'Dr. Fix کمیونٹی', hi: 'Dr. Fix समुदाय'),
                           textAlign: TextAlign.start,
                           style: const TextStyle(
                             fontSize: 13,
@@ -627,7 +672,7 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen>
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          isRtl ? 'نقاشات وخبرات الفنيين' : 'Experts & Q&A Forum',
+                          AppTr.t(lang, ar: 'نقاشات وخبرات الفنيين', en: 'Experts & Q&A Forum', ur: 'ماہرین کے مباحثے اور سوالات', hi: 'विशेषज्ञ चर्चा और प्रश्न-उत्तर'),
                           textAlign: TextAlign.start,
                           style: const TextStyle(fontSize: 10.5, color: Color(0xFF64748B)),
                         ),
@@ -670,7 +715,7 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen>
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Text(
-                  isRtl ? 'استراحة Dr. Fix' : 'Dr. Fix Lounge',
+                  AppTr.t(lang, ar: 'استراحة Dr. Fix', en: 'Dr. Fix Lounge', ur: 'Dr. Fix لاؤنج', hi: 'Dr. Fix लाउंज'),
                   textAlign: TextAlign.start,
                   style: const TextStyle(
                     fontSize: 13,
@@ -680,7 +725,7 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen>
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  isRtl ? 'ألغاز وتحديات هندسية' : 'Riddles & Tech Break',
+                  AppTr.t(lang, ar: 'ألغاز وتحديات هندسية', en: 'Riddles & Tech Break', ur: 'انجینئرنگ پہیلیاں اور چیلنجز', hi: 'इंजीनियरिंग पहेलियाँ और ब्रेक'),
                   textAlign: TextAlign.start,
                   style: const TextStyle(fontSize: 10.5, color: Color(0xFF78350F)),
                 ),
@@ -722,13 +767,11 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen>
   }
 
   Widget _buildUnifiedStatsBar(
-    bool isRtl,
+    String lang,
     ColorScheme colorScheme,
     PlatformStats stats,
   ) {
-    final avgTimeLabel = isRtl
-        ? '${stats.avgTimeMinutes} دقيقة'
-        : '${stats.avgTimeMinutes} min';
+    final avgTimeLabel = '${stats.avgTimeMinutes} ${AppTr.t(lang, ar: 'دقيقة', en: 'min', ur: 'منٹ', hi: 'मिनट')}';
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
@@ -743,7 +786,7 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen>
             Expanded(
               child: _StatColumn(
                 value: stats.diagnosticsCount,
-                label: isRtl ? 'عملية تشخيص' : 'Diagnostics',
+                label: AppTr.t(lang, ar: 'عملية تشخيص', en: 'Diagnostics', ur: 'تشخیصات', hi: 'निदान'),
                 color: const Color(0xFF059669),
               ),
             ),
@@ -751,7 +794,7 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen>
             Expanded(
               child: _StatColumn(
                 value: avgTimeLabel,
-                label: isRtl ? 'متوسط وقت التشخيص' : 'Avg. Fix Time',
+                label: AppTr.t(lang, ar: 'متوسط وقت التشخيص', en: 'Avg. Fix Time', ur: 'اوسط وقت', hi: 'औसत समय'),
                 color: _brandBlue,
               ),
             ),
@@ -759,7 +802,7 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen>
             Expanded(
               child: _StatColumn(
                 value: stats.accuracyPercent,
-                label: isRtl ? 'دقة التشخيص' : 'Accuracy',
+                label: AppTr.t(lang, ar: 'دقة التشخيص', en: 'Accuracy', ur: 'درستگی', hi: 'सटीकता'),
                 color: const Color(0xFF4F46E5),
               ),
             ),
@@ -770,6 +813,7 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen>
   }
 
   Widget _buildAuthActions({
+    required String lang,
     required bool isRtl,
     required ColorScheme colorScheme,
     required bool hasRegisteredSession,
@@ -793,9 +837,13 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen>
               onPressed: () => _navigateTo(const HomeScreen()),
               icon: const Icon(Icons.verified_user_rounded, size: 19),
               label: Text(
-                isRtl
-                    ? 'المتابعة باسم $userDisplayName'
-                    : 'Continue as $userDisplayName',
+                AppTr.t(
+                  lang,
+                  ar: 'المتابعة باسم $userDisplayName',
+                  en: 'Continue as $userDisplayName',
+                  ur: '$userDisplayName کے طور پر جاری رکھیں',
+                  hi: '$userDisplayName के रूप में जारी रखें',
+                ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold),
@@ -807,7 +855,7 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen>
         _buildGradientPrimaryButton(
           onPressed: () => _navigateTo(const HomeScreen()),
           icon: isRtl ? Icons.arrow_back_rounded : Icons.arrow_forward_rounded,
-          label: isRtl ? 'المتابعة كضيف' : 'Continue as Guest',
+          label: AppTr.t(lang, ar: 'المتابعة كضيف', en: 'Continue as Guest', ur: 'مہمان کے طور پر جاری رکھیں', hi: 'अतिथि के रूप में जारी रखें'),
           height: 50,
           fontSize: 14.5,
         ),
@@ -828,7 +876,7 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen>
                   ),
                   onPressed: () => _navigateTo(const LoginScreen(isSignUp: false)),
                   child: Text(
-                    isRtl ? 'الدخول إلى حسابي' : 'Log In to My Account',
+                    AppTr.t(lang, ar: 'الدخول إلى حسابي', en: 'Log In to My Account', ur: 'اپنے اکاؤنٹ میں لاگ ان کریں', hi: 'मेरे खाते में लॉग इन करें'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
@@ -851,7 +899,7 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen>
                   ),
                   onPressed: () => _navigateTo(const LoginScreen(isSignUp: true)),
                   child: Text(
-                    isRtl ? 'إنشاء حساب' : 'Create Account',
+                    AppTr.t(lang, ar: 'إنشاء حساب', en: 'Create Account', ur: 'اکاؤنٹ بنائیں', hi: 'खाता बनाएं'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
@@ -865,15 +913,20 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen>
     );
   }
 
-  Widget _buildFooter(bool isRtl, ColorScheme colorScheme) {
+  Widget _buildFooter(String lang, bool isRtl, ColorScheme colorScheme) {
+    final currentOption = AppTr.optionFor(lang);
     return Column(
       children: [
         TextButton(
-          onPressed: () => _showLegalDisclaimer(context, isRtl),
+          onPressed: () => _showLegalDisclaimer(context, lang, isRtl),
           child: Text(
-            isRtl
-                ? '⚖️ شروط الاستخدام وإخلاء المسؤولية'
-                : '⚖️ Terms of Use & Legal Disclaimer',
+            AppTr.t(
+              lang,
+              ar: '⚖️ شروط الاستخدام وإخلاء المسؤولية',
+              en: '⚖️ Terms of Use & Legal Disclaimer',
+              ur: '⚖️ استعمال کی شرائط اور قانونی دستبرداری',
+              hi: '⚖️ उपयोग की शर्तें और कानूनी अस्वीकरण',
+            ),
             style: const TextStyle(
               fontSize: 11.5,
               color: Color(0xFF64748B),
@@ -882,17 +935,14 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen>
           ),
         ),
         TextButton.icon(
-          onPressed: () {
-            ref.read(localeProvider.notifier).state =
-                isRtl ? const Locale('en') : const Locale('ar');
-          },
+          onPressed: () => showLanguageSelectorSheet(context, ref),
           icon: const Icon(
             Icons.translate_rounded,
             size: 16,
             color: _brandBlue,
           ),
           label: Text(
-            isRtl ? 'English' : 'العربية',
+            '${currentOption.nativeName} (${currentOption.shortCode})',
             style: const TextStyle(
               fontSize: 12.5,
               color: _brandBlue,

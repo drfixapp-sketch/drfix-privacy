@@ -950,8 +950,13 @@ class AiApiService {
   String get _openRouterKey => dotenv.env['OPENROUTER_API_KEY'] ?? '';
 
   /// 1️⃣ دالة جلب الأسئلة التفاعلية الديناميكية لعطل معين مع ميزة التخزين المؤقت المحلي (Caching)
-  Future<List<dynamic>> getDynamicQuestionsForFault(String faultType) async {
-    final String cacheKey = 'cache_questions_${faultType.trim()}';
+  Future<List<dynamic>> getDynamicQuestionsForFault(String faultType, {String langCode = 'ar'}) async {
+    final String cacheKey = 'cache_questions_${langCode}_${faultType.trim()}';
+    final String targetLang = langCode == 'ur'
+        ? 'Urdu (اردو)'
+        : (langCode == 'hi'
+            ? 'Hindi (हिन्दी)'
+            : (langCode == 'en' ? 'English' : 'Arabic'));
     
     // محاولة الاتصال بالشبكة وجلب البيانات الحية أولاً
     try {
@@ -982,7 +987,7 @@ class AiApiService {
           'messages': [
             {
               'role': 'user',
-              'content': "أنت مهندس صيانة خبير. أعطني قائمة بـ 3 أسئلة فنية دقيقة لتقصي عطل: ($faultType). "
+              'content': "أنت مهندس صيانة خبير. أعطني قائمة بـ 3 أسئلة فنية دقيقة لتقصي عطل: ($faultType) باللغة ($targetLang). "
                   "أريد المخرجات بصيغة JSON حصراً كـ List تحتوي على حقول (id, questionAr, questionEn). لا تضع أي نصوص خارج مصفوفة الـ JSON."
             }
           ],

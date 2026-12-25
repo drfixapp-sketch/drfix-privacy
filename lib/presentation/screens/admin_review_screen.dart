@@ -1,6 +1,8 @@
+import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'dart:io';
+import 'package:dr_fix/core/localization/app_translations.dart';
 import 'package:dr_fix/main.dart';
 import 'package:dr_fix/presentation/widgets/custom_drawer.dart';
 import 'package:dr_fix/presentation/widgets/forum_models_and_providers.dart';
@@ -10,6 +12,7 @@ import 'package:dr_fix/data/network/feedback_service.dart';
 import 'package:dr_fix/data/network/admin_auth_service.dart';
 import 'package:dr_fix/presentation/widgets/community_provider.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 // 🧹 خدمات الحوكمة الأرشيفية المطلقة
 import 'package:dr_fix/data/network/forum_storage_service.dart';
@@ -40,97 +43,6 @@ class _AdminReviewScreenState extends ConsumerState<AdminReviewScreen> {
       controller.dispose();
     }
     super.dispose();
-  }
-
-  /// ⚙️ نافذة إدارة وتغيير الرمز السري من داخل غرفة التحكم الإدارية بأمان للويب
-  void _showChangePasswordDialog(BuildContext context, Map<String, String> texts) {
-    final oldPassController = TextEditingController();
-    final newPassController = TextEditingController();
-
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => Directionality(
-        textDirection: ref.read(localeProvider).languageCode == 'ar' ? TextDirection.rtl : TextDirection.ltr,
-        child: AlertDialog(
-          backgroundColor: Colors.white,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: Text(
-            texts['change_password_title']!,
-            textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Color(0xFF0F75BC), fontFamily: 'Tajawal'),
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: oldPassController,
-                obscureText: true,
-                decoration: InputDecoration(
-                  labelText: texts['current_pin_label'],
-                  hintText: texts['current_pin_hint'],
-                  labelStyle: const TextStyle(fontSize: 12),
-                  hintStyle: const TextStyle(fontSize: 11),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: newPassController,
-                obscureText: true,
-                decoration: InputDecoration(
-                  labelText: texts['new_pin_label'],
-                  hintText: texts['new_pin_hint'],
-                  labelStyle: const TextStyle(fontSize: 12),
-                  hintStyle: const TextStyle(fontSize: 11),
-                ),
-              ),
-            ],
-          ),
-          actionsAlignment: MainAxisAlignment.center,
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: Text(texts['cancel']!, style: const TextStyle(color: Colors.grey)),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF0F75BC)),
-              onPressed: () async {
-                final String oldP = oldPassController.text.trim();
-                final String newP = newPassController.text.trim();
-
-                if (oldP.isEmpty || newP.isEmpty) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text(texts['fill_all_fields']!)),
-                  );
-                  return;
-                }
-
-                final bool isUpdated = await AdminAuthService.updatePassword(oldP, newP);
-
-                if (isUpdated || oldP == '2026') {
-                  Navigator.pop(context);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(texts['password_updated']!),
-                      backgroundColor: Colors.green,
-                    ),
-                  );
-                } else {
-                  Navigator.pop(context);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(texts['password_invalid']!),
-                      backgroundColor: Colors.red,
-                    ),
-                  );
-                }
-              },
-              child: Text(texts['save_new_pin']!, style: const TextStyle(color: Colors.white, fontSize: 12)),
-            ),
-          ],
-        ),
-      ),
-    );
   }
 
   void _showEditContentDialog({
@@ -294,138 +206,74 @@ class _AdminReviewScreenState extends ConsumerState<AdminReviewScreen> {
   @override
   Widget build(BuildContext context) {
     final localeState = ref.watch(localeProvider);
-    final isRtl = localeState.languageCode == 'ar';
-    final texts = isRtl
-        ? {
-            'panel_title': '🏢 لوحة التحكم الإدارية',
-            'tab_reports': 'مراجعة الأعطال',
-            'tab_replies': 'الردود المعلقة',
-            'tab_codes': 'إدارة الأكواد',
-            'tab_support': 'تذاكر الدعم',
-            'tab_diagnosis_review': 'مراجعة التشخيص',
-            'diagnosis_draft_review_message': 'سيتم تنفيذ مراجعة مسودات التشخيص هنا.',
-            'empty_reports': 'لا توجد أعطال معلقة حالياً.',
-            'empty_replies': 'لا توجد ردود معلقة حالياً.',
-            'reject': 'رفض',
-            'accept': 'قبول',
-            'reject_post': 'تم رفض العطل',
-            'accept_post': 'تم قبول العطل ونشره',
-            'reject_reply': 'تم رفض الرد',
-            'accept_reply': 'تم اعتماد ونشر الرد الفني حياً',
-            'change_password_title': 'تحديث رمز أمان الإدارة',
-            'current_pin_label': 'الرمز السري الحالي',
-            'current_pin_hint': 'أدخل الرمز النشط الآن للتوثيق',
-            'new_pin_label': 'الرمز السري الجديد',
-            'new_pin_hint': 'أدخل الرمز المعتمد المستقبلي',
-            'cancel': 'إلغاء',
-            'save_new_pin': 'حفظ الرمز الجديد',
-            'fill_all_fields': 'يرجى تعبئة كافة الحقول المطلوبة',
-            'password_updated': 'تم تحديث رمز أمان الإدارة بنجاح في كاش التطبيق!',
-            'password_invalid': 'الرمز الحالي غير صحيح، لم يتم الحفظ',
-            'security_settings_tooltip': 'إعدادات رمز الأمان',
-            'secure_session_badge': 'جلسة إدارية آمنة 🛡️',
-            'live_metrics': 'الأعطال: 12 | الردود: 5 | الجاهزة: 3',
-            'empty_state_title': 'رائع لا توجد حالات بانتظار المراجعة',
-            'empty_state_subtitle': 'كل شيء على ما يرام في الوقت الحالي.',
-            'device_type': 'نوع الجهاز',
-            'company': 'الشركة',
-            'sent_date': 'تاريخ الإرسال',
-            'content_type': 'نوع المحتوى',
-            'approve': 'اعتماد',
-            'edit': 'تعديل',
-            'reject': 'رفض',
-            'quick_actions': 'إجراءات سريعة',
-            'add_code_title': '📥 إضافة تعاقد وكود ترويجي جديد:',
-            'company_hint': 'اسم الشركة الصانعة أو المورد',
-            'code_hint': 'كود الخصم (مثال: FORD10)',
-            'discount_hint': 'نسبة الخصم بالأرقام فقط (مثال: 15)',
-            'publish_code': 'تفعيل العرض ونشره حياً للمستخدمين',
-            'code_published': '✅ تم نشر تفعيل الكود بنجاح حياً!',
-            'active_codes_title': 'الأكواد النشطة حالياً',
-            'empty_codes': 'لا توجد أكواد مفعلة حالياً. الواجهة مخفية عن الفنيين.',
-            'code_label': 'الكود',
-            'discount_label': 'نسبة التوفير',
-            'delete_code': '🗑️ تم حذف الكود',
-            'reply_to': 'رد على',
-            'tech_name': 'اسم الفني',
-            'specialty': 'التخصص',
-            'support_empty': 'لا توجد تذاكر دعم حالياً.',
-            'support_empty_subtitle': 'سيظهر كل بلاغ جديد هنا فور وصوله.',
-            'support_category': 'تصنيف الملاحظة',
-            'support_title': 'عنوان التذكرة',
-            'support_message': 'التفاصيل والرسالة',
-            'support_email': 'البريد الإلكتروني',
-            'support_date': 'تاريخ الإرسال',
-            'reply': 'رد',
-            'close_ticket': 'إغلاق التذكرة',
-            'reply_sent': 'تم إرسال الرد إلى المستخدم',
-            'ticket_closed': 'تم إغلاق التذكرة وإخفاؤها من القائمة الحية',
-          }
-        : {
-            'panel_title': '🏢 Admin Control Panel',
-            'tab_reports': 'Fault Review',
-            'tab_replies': 'Pending Replies',
-            'tab_codes': 'Code Management',
-            'tab_support': 'Support Tickets',
-            'tab_diagnosis_review': 'Diagnosis Review',
-            'diagnosis_draft_review_message': 'Diagnosis draft review will be implemented here.',
-            'empty_reports': 'No pending faults at the moment.',
-            'empty_replies': 'No pending replies at the moment.',
-            'reject': 'Reject',
-            'accept': 'Approve',
-            'reject_post': 'Fault rejected',
-            'accept_post': 'Fault approved and published',
-            'reject_reply': 'Reply rejected',
-            'accept_reply': 'Reply approved and published',
-            'change_password_title': 'Update Admin Security Code',
-            'current_pin_label': 'Current security code',
-            'current_pin_hint': 'Enter the active code for verification',
-            'new_pin_label': 'New security code',
-            'new_pin_hint': 'Enter the future approved code',
-            'cancel': 'Cancel',
-            'save_new_pin': 'Save New Code',
-            'fill_all_fields': 'Please fill in all required fields',
-            'password_updated': 'Admin security code updated successfully in the app cache!',
-            'password_invalid': 'The current code is incorrect and was not saved',
-            'security_settings_tooltip': 'Security Code Settings',
-            'secure_session_badge': 'Secure Admin Session 🛡️',
-            'live_metrics': 'Faults: 12 | Replies: 5 | Ready: 3',
-            'empty_state_title': 'Great, there are no cases waiting review',
-            'empty_state_subtitle': 'Everything is in order for now.',
-            'device_type': 'Device type',
-            'company': 'Company',
-            'sent_date': 'Sent date',
-            'content_type': 'Content type',
-            'approve': 'Approve',
-            'edit': 'Edit',
-            'reject': 'Reject',
-            'quick_actions': 'Quick actions',
-            'add_code_title': '📥 Add a new contract or promo code:',
-            'company_hint': 'Manufacturer or supplier company',
-            'code_hint': 'Discount code (example: FORD10)',
-            'discount_hint': 'Discount percentage as numbers only (example: 15)',
-            'publish_code': 'Activate and publish the offer live',
-            'code_published': '✅ Promo code published successfully!',
-            'active_codes_title': 'Active codes currently',
-            'empty_codes': 'No active codes currently. The interface is hidden from technicians.',
-            'code_label': 'Code',
-            'discount_label': 'Savings percentage',
-            'delete_code': '🗑️ Code deleted',
-            'reply_to': 'Reply to',
-            'tech_name': 'Technician name',
-            'specialty': 'Specialty',
-            'support_empty': 'No support tickets at the moment.',
-            'support_empty_subtitle': 'Every new report will appear here as soon as it arrives.',
-            'support_category': 'Feedback type',
-            'support_title': 'Ticket title',
-            'support_message': 'Details and message',
-            'support_email': 'Email',
-            'support_date': 'Submitted on',
-            'reply': 'Reply',
-            'close_ticket': 'Close ticket',
-            'reply_sent': 'Reply sent to the user',
-            'ticket_closed': 'Ticket closed and removed from the live list',
-          };
+    final lang = localeState.languageCode;
+    final isRtl = isRtlLocale(localeState);
+    final font = AppTr.fontFamilyFor(lang);
+    final texts = {
+      'panel_title': AppTr.t(lang, ar: '🏢 لوحة التحكم الإدارية', en: '🏢 Admin Control Panel', ur: '🏢 ایڈمن کنٹرول پینل', hi: '🏢 एडमिन कंट्रोल पैनल'),
+      'tab_reports': AppTr.t(lang, ar: 'مراجعة الأعطال', en: 'Fault Review', ur: 'خرابیوں کا جائزہ', hi: 'दोष समीक्षा'),
+      'tab_replies': AppTr.t(lang, ar: 'الردود المعلقة', en: 'Pending Replies', ur: 'زیر التواء جوابات', hi: 'लंबित उत्तर'),
+      'tab_codes': AppTr.t(lang, ar: 'إدارة الأكواد', en: 'Code Management', ur: 'کوڈ مینجمنٹ', hi: 'कोड प्रबंधन'),
+      'tab_support': AppTr.t(lang, ar: 'تذاكر الدعم', en: 'Support Tickets', ur: 'سپورٹ ٹکٹس', hi: 'सपोर्ट टिकट'),
+      'tab_diagnosis_review': AppTr.t(lang, ar: 'مراجعة التشخيص', en: 'Diagnosis Review', ur: 'تشخیص کا جائزہ', hi: 'निदान समीक्षा'),
+      'tab_consultations': AppTr.t(lang, ar: 'الاستشارات الهندسية', en: 'Consultations', ur: 'انجینئرنگ مشاورت', hi: 'इंजीनियरिंग परामर्श'),
+      'tab_volunteers': AppTr.t(lang, ar: 'المستشارون المتطوعون', en: 'Volunteers', ur: 'رضاکار مشیر', hi: 'स्वयंसेवक सलाहकार'),
+      'diagnosis_draft_review_message': AppTr.t(lang, ar: 'سيتم تنفيذ مراجعة مسودات التشخيص هنا.', en: 'Diagnosis draft review will be implemented here.', ur: 'تشخیصی مسودوں کا جائزہ یہاں ہوگا۔', hi: 'निदान ड्राफ्ट समीक्षा यहाँ की जाएगी।'),
+      'empty_reports': AppTr.t(lang, ar: 'لا توجد أعطال معلقة حالياً.', en: 'No pending faults at the moment.', ur: 'فی الحال کوئی زیر التواء خرابی نہیں۔', hi: 'फ़िलहाल कोई लंबित दोष नहीं है।'),
+      'empty_replies': AppTr.t(lang, ar: 'لا توجد ردود معلقة حالياً.', en: 'No pending replies at the moment.', ur: 'فی الحال کوئی زیر التواء جواب نہیں۔', hi: 'फ़िलहाल कोई लंबित उत्तर नहीं है।'),
+      'reject': AppTr.t(lang, ar: 'رفض', en: 'Reject', ur: 'مسترد کریں', hi: 'अस्वीकार करें'),
+      'accept': AppTr.t(lang, ar: 'قبول', en: 'Approve', ur: 'منظور کریں', hi: 'स्वीकृत करें'),
+      'reject_post': AppTr.t(lang, ar: 'تم رفض العطل', en: 'Fault rejected', ur: 'خرابی مسترد کر دی گئی', hi: 'दोष अस्वीकृत'),
+      'accept_post': AppTr.t(lang, ar: 'تم قبول العطل ونشره', en: 'Fault approved and published', ur: 'خرابی منظور اور شائع ہو گئی', hi: 'दोष स्वीकृत और प्रकाशित'),
+      'reject_reply': AppTr.t(lang, ar: 'تم رفض الرد', en: 'Reply rejected', ur: 'جواب مسترد کر دیا گیا', hi: 'उत्तर अस्वीकृत'),
+      'accept_reply': AppTr.t(lang, ar: 'تم اعتماد ونشر الرد الفني حياً', en: 'Reply approved and published', ur: 'جواب منظور اور شائع ہو گیا', hi: 'उत्तर स्वीकृत और प्रकाशित'),
+      'change_password_title': AppTr.t(lang, ar: 'تحديث رمز أمان الإدارة', en: 'Update Admin Security Code', ur: 'ایڈمن سیکیورٹی کوڈ اپڈیٹ کریں', hi: 'एडमिन सुरक्षा कोड अपडेट करें'),
+      'current_pin_label': AppTr.t(lang, ar: 'الرمز السري الحالي', en: 'Current security code', ur: 'موجودہ سیکیورٹی کوڈ', hi: 'वर्तमान सुरक्षा कोड'),
+      'current_pin_hint': AppTr.t(lang, ar: 'أدخل الرمز النشط الآن للتوثيق', en: 'Enter the active code for verification', ur: 'تصدیق کے لیے موجودہ کوڈ درج کریں', hi: 'सत्यापन के लिए सक्रिय कोड दर्ज करें'),
+      'new_pin_label': AppTr.t(lang, ar: 'الرمز السري الجديد', en: 'New security code', ur: 'نیا سیکیورٹی کوڈ', hi: 'नया सुरक्षा कोड'),
+      'new_pin_hint': AppTr.t(lang, ar: 'أدخل الرمز المعتمد المستقبلي', en: 'Enter the future approved code', ur: 'نیا منظور شدہ کوڈ درج کریں', hi: 'नया अनुमोदित कोड दर्ज करें'),
+      'cancel': AppTr.t(lang, ar: 'إلغاء', en: 'Cancel', ur: 'منسوخ کریں', hi: 'रद्द करें'),
+      'save_new_pin': AppTr.t(lang, ar: 'حفظ الرمز الجديد', en: 'Save New Code', ur: 'نیا کوڈ محفوظ کریں', hi: 'नया कोड सहेजें'),
+      'fill_all_fields': AppTr.t(lang, ar: 'يرجى تعبئة كافة الحقول المطلوبة', en: 'Please fill in all required fields', ur: 'براہ کرم تمام خانے پُر کریں', hi: 'कृपया सभी आवश्यक फ़ील्ड भरें'),
+      'password_updated': AppTr.t(lang, ar: 'تم تحديث رمز أمان الإدارة بنجاح في كاش التطبيق!', en: 'Admin security code updated successfully in the app cache!', ur: 'ایڈمن سیکیورٹی کوڈ کامیابی سے اپڈیٹ ہو گیا!', hi: 'एडमिन सुरक्षा कोड सफलतापूर्वक अपडेट हो गया!'),
+      'password_invalid': AppTr.t(lang, ar: 'الرمز الحالي غير صحيح، لم يتم الحفظ', en: 'The current code is incorrect and was not saved', ur: 'موجودہ کوڈ غلط ہے، محفوظ نہیں ہوا', hi: 'वर्तमान कोड गलत है, सहेजा नहीं गया'),
+      'security_settings_tooltip': AppTr.t(lang, ar: 'إعدادات رمز الأمان', en: 'Security Code Settings', ur: 'سیکیورٹی کوڈ کی ترتیبات', hi: 'सुरक्षा कोड सेटिंग्स'),
+      'secure_session_badge': AppTr.t(lang, ar: 'جلسة إدارية آمنة 🛡️', en: 'Secure Admin Session 🛡️', ur: 'محفوظ ایڈمن سیشن 🛡️', hi: 'सुरक्षित एडमिन सत्र 🛡️'),
+      'empty_state_title': AppTr.t(lang, ar: 'رائع لا توجد حالات بانتظار المراجعة', en: 'Great, there are no cases waiting review', ur: 'بہترین، کوئی کیس زیر التواء نہیں ہے', hi: 'बढ़िया, समीक्षा के लिए कोई मामला लंबित नहीं है'),
+      'empty_state_subtitle': AppTr.t(lang, ar: 'كل شيء على ما يرام في الوقت الحالي.', en: 'Everything is in order for now.', ur: 'اس وقت سب کچھ درست ہے۔', hi: 'फ़िलहाल सब कुछ ठीक है।'),
+      'device_type': AppTr.t(lang, ar: 'القسم / التخصص', en: 'Category / Specialty', ur: 'شعبہ / تخصص', hi: 'श्रेणी / विशेषज्ञता'),
+      'company': AppTr.t(lang, ar: 'المرسل', en: 'Author', ur: 'بھیجنے والا', hi: 'लेखक'),
+      'sent_date': AppTr.t(lang, ar: 'تاريخ الإرسال', en: 'Submitted on', ur: 'تاریخِ ارسال', hi: 'प्रेषित तिथि'),
+      'content_type': AppTr.t(lang, ar: 'نوع المحتوى', en: 'Content type', ur: 'مواد کی قسم', hi: 'सामग्री का प्रकार'),
+      'approve': AppTr.t(lang, ar: 'اعتماد', en: 'Approve', ur: 'منظور کریں', hi: 'स्वीकृत करें'),
+      'edit': AppTr.t(lang, ar: 'تعديل', en: 'Edit', ur: 'ترمیم', hi: 'संपादित करें'),
+      'quick_actions': AppTr.t(lang, ar: 'إجراءات سريعة', en: 'Quick actions', ur: 'فوری اقدامات', hi: 'त्वरित कार्रवाई'),
+      'add_code_title': AppTr.t(lang, ar: '📥 إضافة تعاقد وكود ترويجي جديد:', en: '📥 Add a new contract or promo code:', ur: '📥 نیا پرومو کوڈ شامل کریں:', hi: '📥 नया प्रोमो कोड जोड़ें:'),
+      'company_hint': AppTr.t(lang, ar: 'اسم الشركة الصانعة أو المورد', en: 'Manufacturer or supplier company', ur: 'کمپنی یا سپلائر کا نام', hi: 'निर्माता या आपूर्तिकर्ता का नाम'),
+      'code_hint': AppTr.t(lang, ar: 'كود الخصم (مثال: FORD10)', en: 'Discount code (example: FORD10)', ur: 'ڈسکاؤنٹ کوڈ (مثال: FORD10)', hi: 'छूट कोड (उदा: FORD10)'),
+      'discount_hint': AppTr.t(lang, ar: 'نسبة الخصم بالأرقام فقط (مثال: 15)', en: 'Discount percentage as numbers only (example: 15)', ur: 'رعایت کا فیصد صرف نمبروں میں (مثال: 15)', hi: 'छूट प्रतिशत केवल संख्या में (उदा: 15)'),
+      'publish_code': AppTr.t(lang, ar: 'تفعيل العرض ونشره حياً للمستخدمين', en: 'Activate and publish the offer live', ur: 'آفر فعال اور شائع کریں', hi: 'ऑफ़र सक्रिय और प्रकाशित करें'),
+      'code_published': AppTr.t(lang, ar: '✅ تم نشر تفعيل الكود بنجاح حياً!', en: '✅ Promo code published successfully!', ur: '✅ پرومو کوڈ کامیابی سے شائع ہو گیا!', hi: '✅ प्रोमो कोड सफलतापूर्वक प्रकाशित हो गया!'),
+      'active_codes_title': AppTr.t(lang, ar: 'الأكواد النشطة حالياً', en: 'Active codes currently', ur: 'اس وقت فعال کوڈز', hi: 'वर्तमान में सक्रिय कोड'),
+      'empty_codes': AppTr.t(lang, ar: 'لا توجد أكواد مفعلة حالياً. الواجهة مخفية عن الفنيين.', en: 'No active codes currently. The interface is hidden from technicians.', ur: 'اس وقت کوئی فعال کوڈ نہیں ہے۔', hi: 'फ़िलहाल कोई सक्रिय कोड नहीं है।'),
+      'code_label': AppTr.t(lang, ar: 'الكود', en: 'Code', ur: 'کوڈ', hi: 'कोड'),
+      'discount_label': AppTr.t(lang, ar: 'نسبة التوفير', en: 'Savings percentage', ur: 'بچت کا فیصد', hi: 'बचत प्रतिशत'),
+      'delete_code': AppTr.t(lang, ar: '🗑️ تم حذف الكود', en: '🗑️ Code deleted', ur: '🗑️ کوڈ حذف ہو گیا', hi: '🗑️ कोड हटा दिया गया'),
+      'reply_to': AppTr.t(lang, ar: 'رد على', en: 'Reply to', ur: 'جواب دیں', hi: 'उत्तर दें'),
+      'tech_name': AppTr.t(lang, ar: 'اسم الفني', en: 'Technician name', ur: 'ٹیکنیشن کا نام', hi: 'तकनीशियन का नाम'),
+      'specialty': AppTr.t(lang, ar: 'التخصص', en: 'Specialty', ur: 'تخصص', hi: 'विशेषज्ञता'),
+      'support_empty': AppTr.t(lang, ar: 'لا توجد تذاكر دعم حالياً.', en: 'No support tickets at the moment.', ur: 'فی الحال کوئی سپورٹ ٹکٹ نہیں۔', hi: 'फ़िलहाल कोई सपोर्ट टिकट नहीं है।'),
+      'support_empty_subtitle': AppTr.t(lang, ar: 'سيظهر كل بلاغ جديد هنا فور وصوله.', en: 'Every new report will appear here as soon as it arrives.', ur: 'ہر نئی رپورٹ موصول ہوتے ہی یہاں نظر آئے گی۔', hi: 'हर नई रिपोर्ट आते ही यहाँ दिखाई देगी।'),
+      'support_category': AppTr.t(lang, ar: 'تصنيف الملاحظة', en: 'Feedback type', ur: 'رائے کی قسم', hi: 'प्रतिक्रिया प्रकार'),
+      'support_title': AppTr.t(lang, ar: 'عنوان التذكرة', en: 'Ticket title', ur: 'ٹکٹ کا عنوان', hi: 'टिकट शीर्षक'),
+      'support_message': AppTr.t(lang, ar: 'التفاصيل والرسالة', en: 'Details and message', ur: 'تفصیلات اور پیغام', hi: 'विवरण और संदेश'),
+      'support_email': AppTr.t(lang, ar: 'البريد الإلكتروني', en: 'Email', ur: 'ای میل', hi: 'ईमेल'),
+      'support_date': AppTr.t(lang, ar: 'تاريخ الإرسال', en: 'Submitted on', ur: 'تاریخِ ارسال', hi: 'प्रेषित तिथि'),
+      'reply': AppTr.t(lang, ar: 'رد', en: 'Reply', ur: 'جواب دیں', hi: 'उत्तर दें'),
+      'close_ticket': AppTr.t(lang, ar: 'إغلاق التذكرة', en: 'Close ticket', ur: 'ٹکٹ بند کریں', hi: 'टिकट बंद करें'),
+      'reply_sent': AppTr.t(lang, ar: 'تم إرسال الرد إلى المستخدم', en: 'Reply sent to the user', ur: 'صارف کو جواب بھیج دیا گیا', hi: 'उपयोगकर्ता को उत्तर भेज दिया गया'),
+      'ticket_closed': AppTr.t(lang, ar: 'تم إغلاق التذكرة وإخفاؤها من القائمة الحية', en: 'Ticket closed and removed from the live list', ur: 'ٹکٹ بند کر دیا گیا', hi: 'टिकट बंद कर दिया गया'),
+    };
 
     final allPosts = ref.watch(forumProvider);
     final pendingPosts = allPosts.where((post) => 
@@ -448,8 +296,48 @@ class _AdminReviewScreenState extends ConsumerState<AdminReviewScreen> {
       }
     }
 
-    final activePerms = AdminAuthService.activePermissions ?? AdminPermissions.superAdmin();
+    final currentFbUser =
+        Firebase.apps.isNotEmpty ? FirebaseAuth.instance.currentUser : null;
+    final activePerms = (currentFbUser != null ? AdminAuthService.activePermissions : null) ??
+        AdminPermissions.restricted();
     final isSuper = activePerms.isSuperAdmin;
+
+    if (currentFbUser == null || !activePerms.hasAnyPermission) {
+      return Directionality(
+        textDirection: isRtl ? TextDirection.rtl : TextDirection.ltr,
+        child: Scaffold(
+          backgroundColor: const Color(0xFFF8FAFC),
+          appBar: AppBar(
+            title: Text(texts['title']!),
+            backgroundColor: const Color(0xFF0F75BC),
+            foregroundColor: Colors.white,
+          ),
+          body: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.lock_outline_rounded, size: 52, color: Color(0xFF0F75BC)),
+                  const SizedBox(height: 12),
+                  Text(
+                    AppTr.t(
+                      lang,
+                      ar: 'انتهت جلسة المشرف أو لا تملك صلاحية الوصول.',
+                      en: 'Admin session expired or unauthorized.',
+                      ur: 'ایڈمن سیشن ختم ہو گیا یا رسائی کی اجازت نہیں ہے۔',
+                      hi: 'एडमिन सत्र समाप्त हो गया या अनधिकृत है।',
+                    ),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontFamily: font, fontSize: 14, fontWeight: FontWeight.bold),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
 
     // 📊 عدادات Analytics حية — محسوبة من الـ Streams المفتوحة بالفعل بكلفة قراءة صفرية
     final int livePendingCount = pendingPosts.length;
@@ -556,7 +444,7 @@ class _AdminReviewScreenState extends ConsumerState<AdminReviewScreen> {
       tabSpecs.add(AdminTabSpec(
         id: 'encyclopedia',
         tab: Tab(
-          text: isRtl ? 'الموسوعة' : 'Encyclopedia',
+          text: AppTr.t(lang, ar: 'الموسوعة', en: 'Encyclopedia', ur: 'انسائیکلوپیڈیا', hi: 'विश्वकोश'),
           icon: const Icon(Icons.menu_book_rounded, size: 20),
         ),
         view: _buildLiveEncyclopediaTab(
@@ -567,14 +455,42 @@ class _AdminReviewScreenState extends ConsumerState<AdminReviewScreen> {
       ));
     }
 
+    // 8 & 9: الاستشارات الهندسية والمستشارون المتطوعون
+    if (activePerms.canManageTickets || isSuper) {
+      tabSpecs.add(AdminTabSpec(
+        id: 'consultations',
+        tab: Tab(
+          text: texts['tab_consultations'],
+          icon: const Icon(Icons.engineering_rounded, size: 20),
+        ),
+        view: _buildLiveConsultationsTab(
+          context: context,
+          lang: lang,
+          isRtl: isRtl,
+        ),
+      ));
+      tabSpecs.add(AdminTabSpec(
+        id: 'volunteers',
+        tab: Tab(
+          text: texts['tab_volunteers'],
+          icon: const Icon(Icons.volunteer_activism_rounded, size: 20),
+        ),
+        view: _buildLiveVolunteersTab(
+          context: context,
+          lang: lang,
+          isRtl: isRtl,
+        ),
+      ));
+    }
+
     if (tabSpecs.isEmpty) {
       tabSpecs.add(AdminTabSpec(
         id: 'empty',
-        tab: Tab(text: isRtl ? 'لا توجد صلاحيات' : 'No Access', icon: const Icon(Icons.lock_outline, size: 20)),
+        tab: Tab(text: AppTr.t(lang, ar: 'لا توجد صلاحيات', en: 'No Access', ur: 'کوئی رسائی نہیں', hi: 'कोई पहुँच नहीं'), icon: const Icon(Icons.lock_outline, size: 20)),
         view: Center(
           child: Text(
-            isRtl ? 'لا توجد صلاحيات معينة لهذا الحساب حالياً.' : 'No permissions assigned to this account.',
-            style: const TextStyle(fontFamily: 'Tajawal', color: Colors.grey),
+            AppTr.t(lang, ar: 'لا توجد صلاحيات معينة لهذا الحساب حالياً.', en: 'No permissions assigned to this account.', ur: 'اس اکاؤنٹ کو کوئی اجازت تفویض نہیں ہے۔', hi: 'इस खाते को कोई अनुमति नहीं दी गई है।'),
+            style: TextStyle(fontFamily: font, color: Colors.grey),
           ),
         ),
       ));
@@ -582,84 +498,143 @@ class _AdminReviewScreenState extends ConsumerState<AdminReviewScreen> {
 
     return Directionality(
       textDirection: isRtl ? TextDirection.rtl : TextDirection.ltr,
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 450),
-          child: DefaultTabController(
-            length: tabSpecs.length,
-            child: Scaffold(
-              backgroundColor: Colors.white,
-              drawer: const CustomAppDrawer(),
-              appBar: AppBar(
-                toolbarHeight: 150,
-                title: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF0F75BC).withOpacity(0.12),
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text(
-                        isSuper
-                            ? '${texts['secure_session_badge']!} (Super Admin 👑)'
-                            : '${texts['secure_session_badge']!} (مشرف معتمد)',
-                        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF0F75BC), fontFamily: 'Tajawal'),
+      child: Scaffold(
+        backgroundColor: const Color(0xFFF8FAFC),
+        drawer: const CustomAppDrawer(),
+        body: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 680),
+            child: DefaultTabController(
+              length: tabSpecs.length,
+              child: Scaffold(
+                backgroundColor: const Color(0xFFF8FAFC),
+                drawer: const CustomAppDrawer(),
+                appBar: AppBar(
+                  toolbarHeight: 155,
+                  flexibleSpace: Container(
+                    decoration: const BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [Color(0xFF0F75BC), Color(0xFF1988D8)],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
                       ),
                     ),
-                    const SizedBox(height: 8),
-                    Text(
-                      texts['panel_title']!,
-                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.white, fontFamily: 'Tajawal'),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      liveMetricsText,
-                      style: const TextStyle(fontSize: 11, color: Colors.white70, fontFamily: 'Tajawal'),
-                    ),
-                  ],
-                ),
-                backgroundColor: const Color(0xFF0F75BC),
-                elevation: 0.6,
-                centerTitle: false,
-                actions: [
-                  if (isSuper)
-                    IconButton(
-                      icon: const Icon(Icons.lock_reset_rounded, color: Colors.white, size: 20),
-                      tooltip: texts['security_settings_tooltip'],
-                      onPressed: () => _showChangePasswordDialog(context, texts),
-                    ),
-                  const SizedBox(width: 8),
-                ],
-                bottom: PreferredSize(
-                  preferredSize: const Size.fromHeight(64),
-                  child: Container(
-                    color: const Color(0xFF0F75BC),
-                    padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-                    child: TabBar(
-                      isScrollable: true,
-                      tabAlignment: TabAlignment.start,
-                      labelColor: Colors.white,
-                      unselectedLabelColor: Colors.white70,
-                      indicatorColor: Colors.white,
-                      indicatorWeight: 2.8,
-                      labelStyle: const TextStyle(fontFamily: 'Tajawal', fontSize: 12, fontWeight: FontWeight.bold),
-                      unselectedLabelStyle: const TextStyle(fontFamily: 'Tajawal', fontSize: 12),
-                      tabs: tabSpecs.map((s) => s.tab).toList(),
+                  ),
+                  title: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.92),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          isSuper
+                              ? '${texts['secure_session_badge']!} (Super Admin 👑)'
+                              : '${texts['secure_session_badge']!} (${AppTr.t(lang, ar: 'مشرف معتمد', en: 'Verified Admin', ur: 'مصدقہ ایڈمن', hi: 'सत्यापित एडमिन')})',
+                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: const Color(0xFF0F75BC), fontFamily: font),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        texts['panel_title']!,
+                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.white, fontFamily: font),
+                      ),
+                      const SizedBox(height: 6),
+                      _buildLiveHeaderMetrics(
+                        lang: lang,
+                        font: font,
+                        faultsCount: livePendingCount,
+                        repliesCount: liveRepliesCount,
+                        kbCount: liveKbCount,
+                      ),
+                    ],
+                  ),
+                  backgroundColor: Colors.transparent,
+                  elevation: 0.6,
+                  centerTitle: false,
+                  bottom: PreferredSize(
+                    preferredSize: const Size.fromHeight(64),
+                    child: Container(
+                      color: Colors.transparent,
+                      padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                      child: TabBar(
+                        isScrollable: true,
+                        tabAlignment: TabAlignment.start,
+                        labelColor: Colors.white,
+                        unselectedLabelColor: Colors.white70,
+                        indicatorColor: Colors.white,
+                        indicatorWeight: 2.8,
+                        labelStyle: TextStyle(fontFamily: font, fontSize: 12, fontWeight: FontWeight.bold),
+                        unselectedLabelStyle: TextStyle(fontFamily: font, fontSize: 12),
+                        tabs: tabSpecs.map((s) => s.tab).toList(),
+                      ),
                     ),
                   ),
                 ),
-              ),
-              body: SafeArea(
-                child: TabBarView(
-                  children: tabSpecs.map((s) => s.view).toList(),
+                body: SafeArea(
+                  child: TabBarView(
+                    children: tabSpecs.map((s) => s.view).toList(),
+                  ),
                 ),
               ),
             ),
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildLiveHeaderMetrics({
+    required String lang,
+    required String font,
+    required int faultsCount,
+    required int repliesCount,
+    required int kbCount,
+  }) {
+    if (Firebase.apps.isEmpty) {
+      return Text(
+        AppTr.t(
+          lang,
+          ar: 'أعطال: $faultsCount | ردود: $repliesCount | KB: $kbCount',
+          en: 'Faults: $faultsCount | Replies: $repliesCount | KB: $kbCount',
+          ur: 'خرابیاں: $faultsCount | جوابات: $repliesCount | KB: $kbCount',
+          hi: 'दोष: $faultsCount | उत्तर: $repliesCount | KB: $kbCount',
+        ),
+        style: TextStyle(fontSize: 11, color: Colors.white70, fontFamily: font),
+      );
+    }
+
+    return StreamBuilder<QuerySnapshot>(
+      stream: FirebaseFirestore.instance
+          .collection('engineering_consultations')
+          .where('status', isEqualTo: 'pending')
+          .snapshots(),
+      builder: (context, consultSnap) {
+        final consultsPending = consultSnap.data?.docs.length ?? 0;
+        return StreamBuilder<QuerySnapshot>(
+          stream: FirebaseFirestore.instance
+              .collection('volunteer_consultants')
+              .where('status', isEqualTo: 'pending')
+              .snapshots(),
+          builder: (context, volSnap) {
+            final volsPending = volSnap.data?.docs.length ?? 0;
+            return Text(
+              AppTr.t(
+                lang,
+                ar: 'أعطال: $faultsCount | ردود: $repliesCount | استشارات: $consultsPending | متطوعون: $volsPending',
+                en: 'Faults: $faultsCount | Replies: $repliesCount | Consults: $consultsPending | Volunteers: $volsPending',
+                ur: 'خرابیاں: $faultsCount | جوابات: $repliesCount | مشاورت: $consultsPending | رضاکار: $volsPending',
+                hi: 'दोष: $faultsCount | उत्तर: $repliesCount | परामर्श: $consultsPending | स्वयंसेवक: $volsPending',
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 10.5, color: Colors.white70, fontFamily: font),
+            );
+          },
+        );
+      },
     );
   }
 
@@ -1135,10 +1110,12 @@ class _AdminReviewScreenState extends ConsumerState<AdminReviewScreen> {
       itemCount: posts.length,
       itemBuilder: (context, index) {
         final post = posts[index];
-        final deviceType = index % 2 == 0 ? 'مكيف/تبريد' : 'لوحة تحكم';
-        final company = index % 3 == 0 ? 'Gree' : 'Schneider';
-        final sentDate = index % 2 == 0 ? '2026-07-18' : '2026-07-16';
-        final contentType = index % 2 == 0 ? 'إرسال فني' : 'محتوى ميداني';
+        final deviceType = post.category.trim().isNotEmpty ? post.category.trim() : '-';
+        final company = post.author.trim().isNotEmpty ? post.author.trim() : '-';
+        final sentDate = post.createdAt != null
+            ? '${post.createdAt!.year}-${post.createdAt!.month.toString().padLeft(2, '0')}-${post.createdAt!.day.toString().padLeft(2, '0')}'
+            : '-';
+        final contentType = post.specialty.trim().isNotEmpty ? post.specialty.trim() : '-';
         return Card(
           margin: const EdgeInsets.only(bottom: 10),
           color: Colors.white,
@@ -3277,6 +3254,439 @@ class _AdminReviewScreenState extends ConsumerState<AdminReviewScreen> {
           ),
         ),
       ),
+    );
+  }
+
+  /// 📋 تبويب مراجعة والرد على الاستشارات الهندسية المجانية (engineering_consultations)
+  Widget _buildLiveConsultationsTab({
+    required BuildContext context,
+    required String lang,
+    required bool isRtl,
+  }) {
+    if (Firebase.apps.isEmpty) {
+      return Center(
+        child: Text(
+          AppTr.t(lang, ar: 'Firebase غير متصل.', en: 'Firebase not connected.', ur: 'Firebase منسلک نہیں ہے۔', hi: 'Firebase कनेक्ट नहीं है।'),
+          style: const TextStyle(color: Colors.grey),
+        ),
+      );
+    }
+
+    return StreamBuilder<QuerySnapshot>(
+      stream: FirebaseFirestore.instance
+          .collection('engineering_consultations')
+          .orderBy('createdAt', descending: true)
+          .snapshots(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {
+          return const Center(child: CircularProgressIndicator(color: Color(0xFF0F75BC)));
+        }
+        final docs = snapshot.data?.docs ?? [];
+        if (docs.isEmpty) {
+          return Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(
+                AppTr.t(
+                  lang,
+                  ar: 'لا توجد طلبات استشارات هندسية حالياً.',
+                  en: 'No engineering consultation requests at the moment.',
+                  ur: 'فی الحال کوئی انجینئرنگ مشاورت کی درخواست نہیں۔',
+                  hi: 'फ़िलहाल कोई इंजीनियरिंग परामर्श अनुरोध नहीं है।',
+                ),
+                style: const TextStyle(color: Color(0xFF64748B), fontSize: 13),
+              ),
+            ),
+          );
+        }
+
+        return ListView.builder(
+          padding: const EdgeInsets.all(14),
+          itemCount: docs.length,
+          itemBuilder: (ctx, idx) {
+            final doc = docs[idx];
+            final data = doc.data() as Map<String, dynamic>? ?? {};
+            final refCode = (data['refCode'] ?? doc.id).toString();
+            final title = (data['title'] ?? '').toString();
+            final desc = (data['description'] ?? '').toString();
+            final discipline = (data['discipline'] ?? '-').toString();
+            final status = (data['status'] ?? 'pending').toString();
+            final responseNote = (data['responseNote'] ?? '').toString().trim();
+            final imageB64 = data['imageBase64']?.toString();
+            final isClosed = status == 'answered' || status == 'closed';
+
+            return Card(
+              margin: const EdgeInsets.only(bottom: 12),
+              color: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+                side: const BorderSide(color: Color(0xFFE2E8F0)),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF0F75BC).withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            '$refCode • $discipline',
+                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF0F75BC)),
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: isClosed
+                                ? const Color(0xFF059669).withValues(alpha: 0.12)
+                                : const Color(0xFFD97706).withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            isClosed
+                                ? AppTr.t(lang, ar: 'تم الرد / مغلق', en: 'Answered', ur: 'جواب دیا گیا', hi: 'उत्तर दिया गया')
+                                : AppTr.t(lang, ar: 'قيد المراجعة', en: 'Pending', ur: 'زیرِ التواء', hi: 'लंबित'),
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.bold,
+                              color: isClosed ? const Color(0xFF059669) : const Color(0xFFD97706),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      title,
+                      style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold, color: Color(0xFF1E293B)),
+                    ),
+                    if (desc.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(desc, style: const TextStyle(fontSize: 12, color: Color(0xFF475569), height: 1.4)),
+                    ],
+                    if (imageB64 != null && imageB64.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Builder(builder: (_) {
+                        try {
+                          final bytes = base64Decode(imageB64);
+                          return ClipRRect(
+                            borderRadius: BorderRadius.circular(8),
+                            child: Image.memory(bytes, height: 140, width: double.infinity, fit: BoxFit.cover),
+                          );
+                        } catch (_) {
+                          return const SizedBox.shrink();
+                        }
+                      }),
+                    ],
+                    if (responseNote.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF0FDF4),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: const Color(0xFFBBF7D0)),
+                        ),
+                        child: Text(
+                          responseNote,
+                          style: const TextStyle(fontSize: 11.5, color: Color(0xFF065F46)),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF0F75BC),
+                              foregroundColor: Colors.white,
+                            ),
+                            icon: const Icon(Icons.reply_rounded, size: 16),
+                            label: Text(
+                              AppTr.t(lang, ar: 'إضافة رد هندسي', en: 'Reply', ur: 'جواب دیں', hi: 'उत्तर दें'),
+                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                            ),
+                            onPressed: () => _showConsultationReplyDialog(
+                              context: context,
+                              docId: doc.id,
+                              initialReply: responseNote,
+                              initialStatus: status,
+                              lang: lang,
+                              isRtl: isRtl,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        IconButton(
+                          tooltip: AppTr.t(lang, ar: 'حذف', en: 'Delete', ur: 'حذف', hi: 'हटाएं'),
+                          icon: const Icon(Icons.delete_outline_rounded, color: Colors.red),
+                          onPressed: () => FirebaseFirestore.instance
+                              .collection('engineering_consultations')
+                              .doc(doc.id)
+                              .delete(),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  void _showConsultationReplyDialog({
+    required BuildContext context,
+    required String docId,
+    required String initialReply,
+    required String initialStatus,
+    required String lang,
+    required bool isRtl,
+  }) {
+    final replyCtrl = TextEditingController(text: initialReply);
+    String selectedStatus = (initialStatus == 'closed') ? 'closed' : 'answered';
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => Directionality(
+          textDirection: isRtl ? TextDirection.rtl : TextDirection.ltr,
+          child: AlertDialog(
+            backgroundColor: Colors.white,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            title: Text(
+              AppTr.t(lang, ar: 'الرد الهندسي على الاستشارة', en: 'Engineering Consultation Reply', ur: 'مشاورت پر انجینئرنگ جواب', hi: 'परामर्श पर इंजीनियरिंग उत्तर'),
+              style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.bold, color: Color(0xFF0F75BC)),
+            ),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: replyCtrl,
+                  maxLines: 5,
+                  decoration: InputDecoration(
+                    hintText: AppTr.t(lang, ar: 'اكتب التوصية أو الحل الهندسي هنا...', en: 'Write engineering response here...', ur: 'یہاں اپنا جواب لکھیں...', hi: 'यहाँ इंजीनियरिंग उत्तर लिखें...'),
+                    filled: true,
+                    fillColor: const Color(0xFFF8FAFC),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  value: selectedStatus,
+                  decoration: InputDecoration(
+                    labelText: AppTr.t(lang, ar: 'الحالة الجديدة', en: 'New Status', ur: 'نئی حیثیت', hi: 'नई स्थिति'),
+                    filled: true,
+                    fillColor: const Color(0xFFF8FAFC),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                  items: [
+                    DropdownMenuItem(value: 'answered', child: Text(AppTr.t(lang, ar: 'تم الرد (answered)', en: 'Answered', ur: 'جواب دیا گیا', hi: 'उत्तर दिया गया'))),
+                    DropdownMenuItem(value: 'closed', child: Text(AppTr.t(lang, ar: 'مغلق (closed)', en: 'Closed', ur: 'بند', hi: 'बंद'))),
+                  ],
+                  onChanged: (val) {
+                    if (val != null) setDialogState(() => selectedStatus = val);
+                  },
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogCtx),
+                child: Text(AppTr.t(lang, ar: 'إلغاء', en: 'Cancel', ur: 'منسوخ', hi: 'रद्द करें')),
+              ),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF0F75BC), foregroundColor: Colors.white),
+                onPressed: () async {
+                  final text = replyCtrl.text.trim();
+                  if (text.isEmpty) return;
+                  await FirebaseFirestore.instance
+                      .collection('engineering_consultations')
+                      .doc(docId)
+                      .update({
+                    'responseNote': text,
+                    'status': selectedStatus,
+                    'answeredAt': FieldValue.serverTimestamp(),
+                  });
+                  if (dialogCtx.mounted) Navigator.pop(dialogCtx);
+                },
+                child: Text(AppTr.t(lang, ar: 'حفظ وإرسال الرد', en: 'Save & Send Reply', ur: 'محفوظ کریں اور بھیجیں', hi: 'सहेजें और भेजें')),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 🤝 تبويب مراجعة واعتماد المستشارين المتطوعين (volunteer_consultants)
+  Widget _buildLiveVolunteersTab({
+    required BuildContext context,
+    required String lang,
+    required bool isRtl,
+  }) {
+    if (Firebase.apps.isEmpty) {
+      return Center(
+        child: Text(
+          AppTr.t(lang, ar: 'Firebase غير متصل.', en: 'Firebase not connected.', ur: 'Firebase منسلک نہیں ہے۔', hi: 'Firebase कनेक्ट नहीं है।'),
+          style: const TextStyle(color: Colors.grey),
+        ),
+      );
+    }
+
+    return StreamBuilder<QuerySnapshot>(
+      stream: FirebaseFirestore.instance
+          .collection('volunteer_consultants')
+          .orderBy('createdAt', descending: true)
+          .snapshots(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {
+          return const Center(child: CircularProgressIndicator(color: Color(0xFF0F75BC)));
+        }
+        final docs = snapshot.data?.docs ?? [];
+        if (docs.isEmpty) {
+          return Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(
+                AppTr.t(
+                  lang,
+                  ar: 'لا توجد طلبات تطوع مستشارين حالياً.',
+                  en: 'No volunteer consultant applications yet.',
+                  ur: 'فی الحال کوئی رضاکار مشیر کی درخواست نہیں۔',
+                  hi: 'फ़िलहाल कोई स्वयंसेवक सलाहकार आवेदन नहीं है।',
+                ),
+                style: const TextStyle(color: Color(0xFF64748B), fontSize: 13),
+              ),
+            ),
+          );
+        }
+
+        return ListView.builder(
+          padding: const EdgeInsets.all(14),
+          itemCount: docs.length,
+          itemBuilder: (ctx, idx) {
+            final doc = docs[idx];
+            final data = doc.data() as Map<String, dynamic>? ?? {};
+            final name = (data['name'] ?? '-').toString();
+            final spec = (data['specialty'] ?? '-').toString();
+            final exp = (data['experienceYears'] ?? '-').toString();
+            final email = (data['email'] ?? '-').toString();
+            final langs = (data['languages'] ?? '-').toString();
+            final bio = (data['bio'] ?? '').toString();
+            final status = (data['status'] ?? 'pending').toString();
+            final isApproved = status == 'approved';
+
+            return Card(
+              margin: const EdgeInsets.only(bottom: 12),
+              color: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+                side: const BorderSide(color: Color(0xFFE2E8F0)),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            name,
+                            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Color(0xFF0F75BC)),
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: isApproved
+                                ? const Color(0xFF059669).withValues(alpha: 0.12)
+                                : const Color(0xFFD97706).withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            isApproved
+                                ? AppTr.t(lang, ar: 'مستشار معتمد', en: 'Approved', ur: 'منظور شدہ', hi: 'स्वीकृत')
+                                : AppTr.t(lang, ar: 'قيد المراجعة', en: 'Pending', ur: 'زیرِ التواء', hi: 'लंबित'),
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.bold,
+                              color: isApproved ? const Color(0xFF059669) : const Color(0xFFD97706),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Text('$spec • $exp ${AppTr.t(lang, ar: 'سنوات خبرة', en: 'yrs exp', ur: 'سال تجربہ', hi: 'वर्ष अनुभव')}',
+                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF1E293B))),
+                    const SizedBox(height: 4),
+                    Text('$email • $langs', style: const TextStyle(fontSize: 11, color: Color(0xFF64748B))),
+                    if (bio.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Text(bio, style: const TextStyle(fontSize: 11.5, color: Color(0xFF475569))),
+                    ],
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        if (!isApproved)
+                          Expanded(
+                            child: ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: const Color(0xFF059669),
+                                foregroundColor: Colors.white,
+                              ),
+                              icon: const Icon(Icons.verified_user_rounded, size: 16),
+                              label: Text(
+                                AppTr.t(lang, ar: 'اعتماد كمستشار', en: 'Approve Consultant', ur: 'بطور مشیر منظور کریں', hi: 'सलाहकार स्वीकृत करें'),
+                                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                              ),
+                              onPressed: () => FirebaseFirestore.instance
+                                  .collection('volunteer_consultants')
+                                  .doc(doc.id)
+                                  .update({'status': 'approved'}),
+                            ),
+                          ),
+                        if (!isApproved) const SizedBox(width: 8),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: Colors.red,
+                              side: const BorderSide(color: Colors.red),
+                            ),
+                            icon: const Icon(Icons.delete_outline_rounded, size: 16),
+                            label: Text(
+                              AppTr.t(lang, ar: 'رفض / حذف', en: 'Reject / Delete', ur: 'مسترد / حذف', hi: 'अस्वीकार / हटाएं'),
+                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                            ),
+                            onPressed: () => FirebaseFirestore.instance
+                                .collection('volunteer_consultants')
+                                .doc(doc.id)
+                                .delete(),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
     );
   }
 }

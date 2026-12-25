@@ -1,8 +1,9 @@
-
 /// 📝 نموذج بيانات الملاحظات والشكاوى (Feedback Data Model)
 class FeedbackModel {
   final String id;
-  final String feedbackType; // e.g., 'Bug' (خلل برمجى), 'Suggestion' (اقتراح تحسين), 'Question' (استفسار عام)
+  final String? userId;
+  final String refCode; // مثال: TKT-4821
+  final String feedbackType; // e.g., 'Bug' (خلل برمجي), 'Suggestion' (اقتراح تحسين), 'Question' (استفسار عام)
   final String title;
   final String message;
   final String? contactEmail;
@@ -15,6 +16,8 @@ class FeedbackModel {
 
   FeedbackModel({
     required this.id,
+    this.userId,
+    String? refCode,
     required this.feedbackType,
     required this.title,
     required this.message,
@@ -25,10 +28,22 @@ class FeedbackModel {
     this.adminReply,
     this.repliedAt,
     this.fcmToken,
-  });
+  }) : refCode = (refCode != null && refCode.isNotEmpty)
+            ? refCode
+            : _deriveRefCode(id);
+
+  static String _deriveRefCode(String id) {
+    final digits = id.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.length >= 4) {
+      return 'TKT-${digits.substring(digits.length - 4)}';
+    }
+    return 'TKT-${DateTime.now().millisecondsSinceEpoch.toString().substring(9)}';
+  }
 
   FeedbackModel copyWith({
     String? id,
+    String? userId,
+    String? refCode,
     String? feedbackType,
     String? title,
     String? message,
@@ -42,6 +57,8 @@ class FeedbackModel {
   }) {
     return FeedbackModel(
       id: id ?? this.id,
+      userId: userId ?? this.userId,
+      refCode: refCode ?? this.refCode,
       feedbackType: feedbackType ?? this.feedbackType,
       title: title ?? this.title,
       message: message ?? this.message,
@@ -58,6 +75,8 @@ class FeedbackModel {
   Map<String, dynamic> toMap() {
     return {
       'id': id,
+      'userId': userId,
+      'refCode': refCode,
       'feedbackType': feedbackType,
       'title': title,
       'message': message,
@@ -72,17 +91,20 @@ class FeedbackModel {
   }
 
   factory FeedbackModel.fromMap(Map<String, dynamic> map) {
+    final id = map['id']?.toString() ?? '';
     return FeedbackModel(
-      id: map['id'] ?? '',
+      id: id,
+      userId: map['userId']?.toString(),
+      refCode: map['refCode']?.toString(),
       feedbackType: map['feedbackType'] ?? '',
       title: map['title'] ?? '',
       message: map['message'] ?? '',
       contactEmail: map['contactEmail'],
-      createdAt: DateTime.parse(map['createdAt'] ?? DateTime.now().toIso8601String()),
+      createdAt: DateTime.tryParse(map['createdAt']?.toString() ?? '') ?? DateTime.now(),
       isSynced: (map['isSynced'] ?? 1) == 1,
       status: map['status'] ?? 'open',
       adminReply: map['adminReply'],
-      repliedAt: map['repliedAt'] != null ? DateTime.parse(map['repliedAt']) : null,
+      repliedAt: map['repliedAt'] != null ? DateTime.tryParse(map['repliedAt'].toString()) : null,
       fcmToken: map['fcmToken'],
     );
   }
@@ -98,15 +120,17 @@ class FeedbackModel {
 
     DateTime parseDate(dynamic val) {
       if (val == null) return DateTime.now();
-      // Firestore Timestamp
       if (val.runtimeType.toString().contains('Timestamp')) {
         return (val as dynamic).toDate() as DateTime;
       }
       return DateTime.tryParse(val.toString()) ?? DateTime.now();
     }
 
+    final resolvedId = (data['id'] as String?)?.isNotEmpty == true ? data['id'] as String : id;
     return FeedbackModel(
-      id: (data['id'] as String?)?.isNotEmpty == true ? data['id'] as String : id,
+      id: resolvedId,
+      userId: data['userId'] as String?,
+      refCode: data['refCode'] as String?,
       feedbackType: data['feedbackType'] as String? ?? data['type'] as String? ?? 'other',
       title: data['title'] as String? ?? '',
       message: data['message'] as String? ?? '',
