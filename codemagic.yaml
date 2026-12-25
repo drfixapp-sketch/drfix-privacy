@@ -36,6 +36,13 @@ workflows:
         script: |
           echo "==== Applying Provisioning Profiles to Xcode Project ===="
           xcode-project use-profiles
+      - name: Update CocoaPods Dependencies
+        script: |
+          echo "==== Cleaning and Reinstalling CocoaPods Dependencies ===="
+          cd ios
+          rm -rf Pods Podfile.lock
+          pod install --repo-update
+          cd ..
       - name: Build Production iOS IPA Package
         script: |
           echo "==== Building Production iOS IPA for App Store Submission ===="
