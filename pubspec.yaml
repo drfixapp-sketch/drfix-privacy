@@ -15,6 +15,7 @@ dependencies:
   dio: ^5.4.3
   image_picker: ^1.1.2
   pdf: ^3.13.0
+  printing: ^5.13.4
   path_provider: ^2.1.6
   shared_preferences: ^2.2.3 # تم تأمين حزمة حفظ الهوية والاسم الفني للمستخدم تلقائياً
   crypto: ^3.0.7 # لتشفير كلمة مرور الأدمن كـ SHA-256

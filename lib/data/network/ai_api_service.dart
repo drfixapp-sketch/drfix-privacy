@@ -374,7 +374,7 @@ class _OpenRouterProviderAdapter implements AiProviderAdapter {
           contentType: 'application/json; charset=utf-8', // ✅ charset صريح لدعم UTF-8 العربي
           headers: {
             'Authorization': 'Bearer $apiKey',
-            'HTTP-Referer': 'https://drfix.app', // ✅ مطلوب من OpenRouter في كل البيئات
+            'HTTP-Referer': 'https://drfix-app.com', // ✅ مطلوب من OpenRouter في كل البيئات
             'X-Title': 'Dr Fix',
           },
         ),

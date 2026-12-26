@@ -6,7 +6,7 @@
     "rules": "storage.rules"
   },
   "hosting": {
-    "public": "web_landing",
+    "public": "build/web",
     "ignore": [
       "firebase.json",
       "**/.*",

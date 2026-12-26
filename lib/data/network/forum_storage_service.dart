@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_storage/firebase_storage.dart';
+import 'package:image_picker/image_picker.dart';
 
 class ForumStorageService {
   /// رفع صورة العطل إلى Firebase Storage والحصول على رابط التحميل المباشر
@@ -12,12 +13,6 @@ class ForumStorageService {
     try {
       if (Firebase.apps.isEmpty) {
         debugPrint('Firebase not initialized. Cannot upload to Storage.');
-        return null;
-      }
-
-      final file = File(localPath);
-      if (!await file.exists()) {
-        debugPrint('Image file does not exist at path: $localPath');
         return null;
       }
 
@@ -34,7 +29,22 @@ class ForumStorageService {
         },
       );
 
-      final uploadTask = storageRef.putFile(file, metadata);
+      final UploadTask uploadTask;
+      if (kIsWeb) {
+        final bytes = await XFile(localPath).readAsBytes();
+        if (bytes.isEmpty) {
+          debugPrint('Image bytes empty at web path: $localPath');
+          return null;
+        }
+        uploadTask = storageRef.putData(bytes, metadata);
+      } else {
+        final file = File(localPath);
+        if (!await file.exists()) {
+          debugPrint('Image file does not exist at path: $localPath');
+          return null;
+        }
+        uploadTask = storageRef.putFile(file, metadata);
+      }
       final snapshot = await uploadTask.whenComplete(() {});
 
       if (snapshot.state == TaskState.success) {

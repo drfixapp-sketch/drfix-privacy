@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:dr_fix/core/localization/app_translations.dart';
@@ -936,7 +937,9 @@ class _DiagnosticReportViewState extends ConsumerState<DiagnosticReportView> {
                                   decoration: BoxDecoration(
                                     borderRadius: BorderRadius.circular(8),
                                     image: DecorationImage(
-                                      image: FileImage(File(_attachedImages[index])),
+                                      image: kIsWeb
+                                          ? NetworkImage(_attachedImages[index]) as ImageProvider
+                                          : FileImage(File(_attachedImages[index])),
                                       fit: BoxFit.cover,
                                     ),
                                   ),

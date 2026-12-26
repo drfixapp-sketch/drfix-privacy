@@ -7,6 +7,7 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:path_provider/path_provider.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
+import 'package:printing/printing.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:dr_fix/core/localization/app_translations.dart';
 import '../models/design_disciplines_config.dart';
@@ -28,6 +29,49 @@ class PdfExportService {
   static const _dangerText = PdfColor.fromInt(0xFF991B1B);
   static const _phaseRed = PdfColor.fromInt(0xFFDC2626);
   static const _phaseGreen = PdfColor.fromInt(0xFF059669);
+
+  static Future<void> _deliverPdfBytes({
+    required Uint8List pdfBytes,
+    required String fileName,
+    required String shareSubject,
+    required String shareText,
+    Rect? sharePositionOrigin,
+  }) async {
+    if (kIsWeb) {
+      try {
+        await Printing.layoutPdf(
+          onLayout: (_) async => pdfBytes,
+          name: fileName,
+        );
+        return;
+      } catch (_) {
+        await Share.shareXFiles(
+          [
+            XFile.fromData(
+              pdfBytes,
+              mimeType: 'application/pdf',
+              name: fileName,
+            ),
+          ],
+          subject: shareSubject,
+          text: shareText,
+          sharePositionOrigin: sharePositionOrigin,
+        );
+        return;
+      }
+    }
+
+    final tempDir = await getTemporaryDirectory();
+    final file = File('${tempDir.path}/$fileName');
+    await file.writeAsBytes(pdfBytes);
+
+    await Share.shareXFiles(
+      [XFile(file.path, mimeType: 'application/pdf')],
+      subject: shareSubject,
+      text: shareText,
+      sharePositionOrigin: sharePositionOrigin,
+    );
+  }
 
   /// ينظف النصوص من الإيموجي والرموز غير المدعومة في خط Tajawal لتفادي خطأ missing glyph.
   static String _sanitizePdfText(String text) {
@@ -166,30 +210,11 @@ class PdfExportService {
         ? 'ملخص تقرير التشخيص الهندسي: ${report.primaryDiagnosis.faultName}'
         : 'Engineering Diagnostic Report Summary: ${report.primaryDiagnosis.faultName}';
 
-    if (kIsWeb) {
-      await Share.shareXFiles(
-        [
-          XFile.fromData(
-            pdfBytes,
-            mimeType: 'application/pdf',
-            name: 'DrFix_Diagnostic_Report.pdf',
-          ),
-        ],
-        subject: shareSubject,
-        text: shareText,
-        sharePositionOrigin: sharePositionOrigin,
-      );
-      return;
-    }
-
-    final tempDir = await getTemporaryDirectory();
-    final file = File('${tempDir.path}/DrFix_Diagnostic_Report.pdf');
-    await file.writeAsBytes(pdfBytes);
-
-    await Share.shareXFiles(
-      [XFile(file.path, mimeType: 'application/pdf')],
-      subject: shareSubject,
-      text: shareText,
+    await _deliverPdfBytes(
+      pdfBytes: pdfBytes,
+      fileName: 'DrFix_Diagnostic_Report.pdf',
+      shareSubject: shareSubject,
+      shareText: shareText,
       sharePositionOrigin: sharePositionOrigin,
     );
   }
@@ -885,30 +910,11 @@ class PdfExportService {
           : 'Electric Motor Rewinding Card (${val(power)} - ${val(connectionType)})',
     );
 
-    if (kIsWeb) {
-      await Share.shareXFiles(
-        [
-          XFile.fromData(
-            pdfBytes,
-            mimeType: 'application/pdf',
-            name: 'DrFix_Motor_Rewinding_Card.pdf',
-          ),
-        ],
-        subject: shareSubject,
-        text: shareText,
-        sharePositionOrigin: sharePositionOrigin,
-      );
-      return;
-    }
-
-    final tempDir = await getTemporaryDirectory();
-    final file = File('${tempDir.path}/DrFix_Motor_Rewinding_Card.pdf');
-    await file.writeAsBytes(pdfBytes);
-
-    await Share.shareXFiles(
-      [XFile(file.path, mimeType: 'application/pdf')],
-      subject: shareSubject,
-      text: shareText,
+    await _deliverPdfBytes(
+      pdfBytes: pdfBytes,
+      fileName: 'DrFix_Motor_Rewinding_Card.pdf',
+      shareSubject: shareSubject,
+      shareText: shareText,
       sharePositionOrigin: sharePositionOrigin,
     );
   }
@@ -1540,30 +1546,11 @@ class PdfExportService {
           : 'Project Report: ${safeVal(project.name)} ($progressPct%)',
     );
 
-    if (kIsWeb) {
-      await Share.shareXFiles(
-        [
-          XFile.fromData(
-            pdfBytes,
-            mimeType: 'application/pdf',
-            name: 'Engineering_Project_Report.pdf',
-          ),
-        ],
-        subject: shareSubject,
-        text: shareText,
-        sharePositionOrigin: sharePositionOrigin,
-      );
-      return;
-    }
-
-    final tempDir = await getTemporaryDirectory();
-    final file = File('${tempDir.path}/Engineering_Project_Report.pdf');
-    await file.writeAsBytes(pdfBytes);
-
-    await Share.shareXFiles(
-      [XFile(file.path, mimeType: 'application/pdf')],
-      subject: shareSubject,
-      text: shareText,
+    await _deliverPdfBytes(
+      pdfBytes: pdfBytes,
+      fileName: 'Engineering_Project_Report.pdf',
+      shareSubject: shareSubject,
+      shareText: shareText,
       sharePositionOrigin: sharePositionOrigin,
     );
   }
@@ -1850,30 +1837,11 @@ class PdfExportService {
           : 'Design Memo: ${safeVal(session.projectName)}',
     );
 
-    if (kIsWeb) {
-      await Share.shareXFiles(
-        [
-          XFile.fromData(
-            pdfBytes,
-            mimeType: 'application/pdf',
-            name: 'DrFix_Engineering_Design_Report.pdf',
-          ),
-        ],
-        subject: shareSubject,
-        text: shareText,
-        sharePositionOrigin: sharePositionOrigin,
-      );
-      return;
-    }
-
-    final tempDir = await getTemporaryDirectory();
-    final file = File('${tempDir.path}/DrFix_Engineering_Design_Report.pdf');
-    await file.writeAsBytes(pdfBytes);
-
-    await Share.shareXFiles(
-      [XFile(file.path, mimeType: 'application/pdf')],
-      subject: shareSubject,
-      text: shareText,
+    await _deliverPdfBytes(
+      pdfBytes: pdfBytes,
+      fileName: 'DrFix_Engineering_Design_Report.pdf',
+      shareSubject: shareSubject,
+      shareText: shareText,
       sharePositionOrigin: sharePositionOrigin,
     );
   }
@@ -1989,30 +1957,11 @@ class PdfExportService {
     );
     final shareText = _sanitizePdfText(fault.title);
 
-    if (kIsWeb) {
-      await Share.shareXFiles(
-        [
-          XFile.fromData(
-            pdfBytes,
-            mimeType: 'application/pdf',
-            name: 'DrFix_Verified_Fault.pdf',
-          ),
-        ],
-        subject: shareSubject,
-        text: shareText,
-        sharePositionOrigin: sharePositionOrigin,
-      );
-      return;
-    }
-
-    final tempDir = await getTemporaryDirectory();
-    final file = File('${tempDir.path}/DrFix_Verified_Fault.pdf');
-    await file.writeAsBytes(pdfBytes);
-
-    await Share.shareXFiles(
-      [XFile(file.path, mimeType: 'application/pdf')],
-      subject: shareSubject,
-      text: shareText,
+    await _deliverPdfBytes(
+      pdfBytes: pdfBytes,
+      fileName: 'DrFix_Verified_Fault.pdf',
+      shareSubject: shareSubject,
+      shareText: shareText,
       sharePositionOrigin: sharePositionOrigin,
     );
   }
@@ -2195,30 +2144,11 @@ class PdfExportService {
     );
     final shareText = _sanitizePdfText(post.title);
 
-    if (kIsWeb) {
-      await Share.shareXFiles(
-        [
-          XFile.fromData(
-            pdfBytes,
-            mimeType: 'application/pdf',
-            name: 'DrFix_Forum_Discussion.pdf',
-          ),
-        ],
-        subject: shareSubject,
-        text: shareText,
-        sharePositionOrigin: sharePositionOrigin,
-      );
-      return;
-    }
-
-    final tempDir = await getTemporaryDirectory();
-    final file = File('${tempDir.path}/DrFix_Forum_Discussion.pdf');
-    await file.writeAsBytes(pdfBytes);
-
-    await Share.shareXFiles(
-      [XFile(file.path, mimeType: 'application/pdf')],
-      subject: shareSubject,
-      text: shareText,
+    await _deliverPdfBytes(
+      pdfBytes: pdfBytes,
+      fileName: 'DrFix_Forum_Discussion.pdf',
+      shareSubject: shareSubject,
+      shareText: shareText,
       sharePositionOrigin: sharePositionOrigin,
     );
   }
@@ -2396,30 +2326,11 @@ class PdfExportService {
     );
     final shareText = _sanitizePdfText('$refCode - $title');
 
-    if (kIsWeb) {
-      await Share.shareXFiles(
-        [
-          XFile.fromData(
-            pdfBytes,
-            mimeType: 'application/pdf',
-            name: 'DrFix_Consultation_$refCode.pdf',
-          ),
-        ],
-        subject: shareSubject,
-        text: shareText,
-        sharePositionOrigin: sharePositionOrigin,
-      );
-      return;
-    }
-
-    final tempDir = await getTemporaryDirectory();
-    final file = File('${tempDir.path}/DrFix_Consultation_$refCode.pdf');
-    await file.writeAsBytes(pdfBytes);
-
-    await Share.shareXFiles(
-      [XFile(file.path, mimeType: 'application/pdf')],
-      subject: shareSubject,
-      text: shareText,
+    await _deliverPdfBytes(
+      pdfBytes: pdfBytes,
+      fileName: 'DrFix_Consultation_$refCode.pdf',
+      shareSubject: shareSubject,
+      shareText: shareText,
       sharePositionOrigin: sharePositionOrigin,
     );
   }
